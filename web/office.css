@@ -1,0 +1,14 @@
+.office-miniature { position: relative; width: 100%; height: 100%; isolation: isolate; }
+.office-miniature > canvas { display: block; width: 100%; height: 100%; }
+.office-miniature .desk-person {
+  position: absolute; transform: translate(-50%,-50%); margin: 0; padding: 0;
+  border: 0; border-radius: 35%; background: transparent; cursor: pointer;
+}
+.office-miniature .desk-person:focus-visible { outline: 2px solid #305f59; outline-offset: 2px; }
+.office-miniature .desk-caption {
+  position: absolute; z-index: 1; transform: translate(-50%,-100%); pointer-events: none;
+  padding: .35rem .6rem; border-radius: .36rem; max-width: min(90%, 14rem);
+  background: #29443c; color: #fff9e9; box-shadow: 0 2px 8px #273e3929;
+  font: 600 .72rem/1.4 inherit; font-family: inherit; font-size: .72rem; font-weight: 600;
+  text-align: center; overflow-wrap: anywhere;
+}
