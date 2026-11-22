@@ -480,9 +480,10 @@ function renderDetail(task, versionChanged) {
   const previousAlert = dialog.querySelector('.task-detail > .form-message:not([hidden])');
   const previousAgent = dialog.querySelector('select[name="agentId"]');
   const focused = document.activeElement;
-  const focusLanguage = focused === dialog.querySelector('[data-language]');
-  const focusDraftButton = focused?.matches('form[data-form="agent-draft"] button[type="submit"]')
-    && dialog.contains(focused);
+  const focusableSelector = dialog.contains(focused) && [
+    '[data-language]', 'button[data-action="close"]', 'select[name="agentId"]',
+    'form[data-form="agent-draft"] button[type="submit"]',
+  ].find(selector => focused.matches(selector));
   const scroll = dialog.scrollTop;
   dialog.innerHTML = taskDetail(task);
   if (previousAlert && !versionChanged) {
@@ -513,11 +514,7 @@ function renderDetail(task, versionChanged) {
     && Array.from(updatedAgent.options).some(option => option.value === previousAgent.value)) {
     updatedAgent.value = previousAgent.value;
   }
-  if (previousAgent === focused) updatedAgent?.focus({ preventScroll: true });
-  if (focusDraftButton) {
-    dialog.querySelector('form[data-form="agent-draft"] button[type="submit"]')?.focus({ preventScroll: true });
-  }
-  if (focusLanguage) dialog.querySelector('[data-language]')?.focus({ preventScroll: true });
+  if (focusableSelector) dialog.querySelector(focusableSelector)?.focus({ preventScroll: true });
   dialog.scrollTop = scroll;
 }
 

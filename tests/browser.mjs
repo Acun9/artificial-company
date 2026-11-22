@@ -526,13 +526,18 @@ test('the owner and employee share the office layout and follow tasks at their d
   }, { times: 1 });
   await employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }).click();
   await conflict.waitFor();
+  const closeTask = employeeDialog.getByRole('button', { name: 'Kapat', exact: true });
+  await closeTask.focus();
   const latestAgentName = 'Teslim yardımcısı';
   assert.equal((await employee.request.post(`${baseURL}/api/agent-requests`, {
     data: { name: latestAgentName, clientKey: randomUUID() },
   })).ok(), true);
   await draftAgent.getByRole('option', { name: latestAgentName, exact: true }).waitFor({ state: 'attached' });
   assert.equal(await conflict.isVisible(), true, 'an agent list refresh keeps the submission conflict visible');
-  await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
+  assert.equal(await closeTask.evaluate(button => button === document.activeElement), true,
+    'refreshing the task card keeps keyboard focus on its close button');
+  await closeTask.press('Enter');
+  await employeeDialog.waitFor({ state: 'hidden' });
 
   let activeTerm = true;
   let startsAt = '2026-11-23T00:00:00+03:00';
