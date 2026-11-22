@@ -471,7 +471,22 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.bringToFront();
   await scoreReview.getByRole('button', { name: 'Karara itiraz et', exact: true }).click();
   await employeeDialog.getByLabel('Puan gerekçesi', { exact: true }).fill('Son kontroller de hesaba katılsın.');
+  await employee.route('**/api/score-reviews/*/appeal', async route => {
+    const request = route.request();
+    const competingAppeal = await employee.request.post(request.url(), { data: request.postDataJSON() });
+    assert.equal(competingAppeal.ok(), true);
+    expectedConflict = request.url();
+    await route.continue();
+  }, { times: 1 });
   await employeeDialog.getByRole('button', { name: 'Karara itiraz et', exact: true }).click();
+  const appealError = employeeDialog.getByRole('alert', { includeHidden: true });
+  await appealError.filter({ hasText: 'Bu puan işlemi şu anda kullanılamıyor.' }).waitFor();
+  await employeeDialog.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+  assert.equal(await appealError.textContent(), 'This scoring action is unavailable.',
+    'a conflicting score appeal keeps its warning in the selected language');
+  assert.equal(await appealError.isVisible(), true);
+  await employeeDialog.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
+  await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await scoreReview.getByText('Son kontroller de hesaba katılsın.', { exact: true }).waitFor();
 
   await employee.getByRole('button', { name: 'Ajanlar', exact: true }).click();

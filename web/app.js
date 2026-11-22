@@ -633,6 +633,7 @@ function applyState(next) {
 const localizedApiErrors = new Map([
   ['account.badLogin', 'badLogin'],
   ['help.unavailable', 'helpUnavailable'],
+  ['score.unavailable', 'scoreUnavailable'],
   ['task.changed', 'taskChanged'],
 ]);
 
