@@ -98,10 +98,20 @@ test('sample pilot completes assistance, score appeal, private score sharing and
   await outsider(task, undefined, 404);
 
   seed(ownerUsername, `INSERT INTO ac_weekly_trial_term(member_id,company_id,project_id,seat,starts_at,ends_at,reason) VALUES
+    (${employeeId},${company.id},${project.id},2,now()-interval '15 days',now()-interval '8 days','Older term'),
+    (${employeeId},${company.id},${project.id},1,now()-interval '8 days',now()-interval '1 day','Previous term'),
     (${employeeId},${company.id},${project.id},1,now()-interval '1 day',now()+interval '1 day','Sample first term'),
-    (${helperId},${company.id},${project.id},2,now()-interval '1 day',now()+interval '2 days','Sample second term')`);
-  await helper('weekly-appearance', { preset: 'evening' });
+    (${helperId},${company.id},${project.id},2,now()-interval '1 day',now()+interval '2 days','Sample second term');
+    INSERT INTO ac_weekly_trial_appearance(member_id,starts_at,preset,published_at)
+    SELECT member_id,starts_at,CASE reason WHEN 'Previous term' THEN 'evening' ELSE 'classic' END,ends_at
+    FROM ac_weekly_trial_term WHERE member_id=${employeeId} AND reason IN ('Older term','Previous term')`);
+  assert.equal((await owner('state')).weeklyAppearance.preset, 'evening');
+  assert.equal((await employee('state')).weeklyAppearance.ownPreset, null);
+  await helper('weekly-appearance', { preset: 'classic' });
+  assert.equal((await owner('state')).weeklyAppearance.preset, 'classic');
   await employee('weekly-appearance', { preset: 'garden' });
+  assert.equal((await owner('state')).weeklyAppearance.preset, 'garden');
+  await helper('weekly-appearance', { preset: 'evening' });
   assert.equal((await owner('state')).weeklyAppearance.preset, 'garden');
   seed(ownerUsername, `UPDATE ac_weekly_trial_term SET ends_at=now() WHERE company_id=${company.id} AND seat=1`);
   await employee('weekly-appearance', { preset: 'classic' }, 403);

@@ -139,6 +139,17 @@ class WeeklySelection {
                 canPublish = true;
             }
         }
+        if (chosen == null && !roles.isEmpty() && roles.get(0).seat() == 1) {
+            WeeklyRole first = roles.get(0);
+            chosen = db.queryForList("""
+                    SELECT a.preset FROM ac_weekly_trial_appearance a
+                    JOIN ac_weekly_trial_term t USING (member_id, starts_at)
+                    WHERE a.member_id = ? AND t.company_id = ? AND t.project_id = ? AND a.starts_at < ?
+                    ORDER BY a.published_at DESC, a.starts_at DESC
+                    LIMIT 1
+                    """, String.class, first.memberId(), scope.company().id(), scope.project().id(),
+                    Timestamp.from(first.startsAt())).stream().findFirst().orElse(null);
+        }
         return new WeeklyAppearance(chosen == null ? "classic" : chosen, own, canPublish);
     }
 
