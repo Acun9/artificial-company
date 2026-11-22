@@ -477,12 +477,18 @@ function agentReviewDialog(details) {
 
 function renderDetail(task, versionChanged) {
   const drafts = new Map(Array.from(dialog.querySelectorAll('textarea'), area => [area.name, area]));
+  const previousAlert = dialog.querySelector('.task-detail > .form-message:not([hidden])');
   const previousAgent = dialog.querySelector('select[name="agentId"]');
   const focused = document.activeElement;
   const focusDraftButton = focused?.matches('form[data-form="agent-draft"] button[type="submit"]')
     && dialog.contains(focused);
   const scroll = dialog.scrollTop;
   dialog.innerHTML = taskDetail(task);
+  if (previousAlert && !versionChanged) {
+    const alert = dialog.querySelector('.task-detail > .form-message');
+    setMessage(alert, previousAlert.dataset.messageKey, previousAlert.textContent);
+    alert.hidden = false;
+  }
   for (const updated of dialog.querySelectorAll('textarea')) {
     const previous = drafts.get(updated.name);
     if (!previous) continue;

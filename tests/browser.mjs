@@ -482,6 +482,23 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await revisionEvidence.inputValue(), 'Announcement with revised wording');
   assert.equal(await employeeDialog.locator('form[data-form="submit"] [role="alert"]').isVisible(), false,
     'a changed agent list alone does not warn that the task changed');
+
+  await employee.route(revisionPath + '/submit', async route => {
+    const competingSubmission = await employee.request.post(revisionPath + '/submit', {
+      data: route.request().postDataJSON(),
+    });
+    assert.equal(competingSubmission.ok(), true);
+    expectedSubmissionConflict = revisionPath + '/submit';
+    await route.continue();
+  }, { times: 1 });
+  await employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }).click();
+  await conflict.waitFor();
+  const latestAgentName = 'Teslim yardımcısı';
+  assert.equal((await employee.request.post(`${baseURL}/api/agent-requests`, {
+    data: { name: latestAgentName, clientKey: randomUUID() },
+  })).ok(), true);
+  await draftAgent.getByRole('option', { name: latestAgentName, exact: true }).waitFor({ state: 'attached' });
+  assert.equal(await conflict.isVisible(), true, 'an agent list refresh keeps the submission conflict visible');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 
   let activeTerm = true;
