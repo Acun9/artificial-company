@@ -650,6 +650,7 @@ async function api(path, body) {
     const error = new Error(result?.error || t.serverError);
     if (!result?.error) error.key = 'serverError';
     if (result?.code === 'task.changed') error.key = 'taskChanged';
+    if (result?.code === 'help.unavailable') error.key = 'helpUnavailable';
     error.status = response.status;
     throw error;
   }

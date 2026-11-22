@@ -118,7 +118,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   });
   t.after(() => browser.close());
   const errors = [];
-  let expectedSubmissionConflict;
+  let expectedConflict;
   async function newSession(locale) {
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 1000 }, locale });
     const page = await context.newPage();
@@ -151,8 +151,8 @@ test('the owner and employee share the office layout and follow tasks at their d
       if (message.location().url.endsWith('/api/state') && message.text().includes('401')) return;
       // The employee first signs in with an incorrect password to check the localized error.
       if (message.location().url.endsWith('/api/login') && message.text().includes('401')) return;
-      if (message.location().url === expectedSubmissionConflict && message.text().includes('status of 409')) {
-        expectedSubmissionConflict = undefined;
+      if (message.location().url === expectedConflict && message.text().includes('status of 409')) {
+        expectedConflict = undefined;
         return;
       }
       errors.push(message.text() + ' (' + message.location().url + ')');
@@ -256,7 +256,7 @@ test('the owner and employee share the office layout and follow tasks at their d
     const request = route.request();
     const competingSubmission = await employee.request.post(request.url(), { data: request.postDataJSON() });
     assert.equal(competingSubmission.ok(), true);
-    expectedSubmissionConflict = request.url();
+    expectedConflict = request.url();
     await route.continue();
   }, { times: 1 });
   await employeeDialog.getByRole('button', { name: 'Submit work', exact: true }).click();
@@ -372,15 +372,29 @@ test('the owner and employee share the office layout and follow tasks at their d
   await helper.getByRole('button', { name: 'Offer help', exact: true }).click();
   const helperDialog = helper.getByRole('dialog');
   await helperDialog.getByLabel('How can you help?').fill('I can proofread the guide.');
+  const helpState = await (await helper.request.get('/api/state')).json();
+  const requestForGuide = helpState.helpRequests.find(request => request.requester === employeeName);
+  const offersUrl = `${baseURL}/api/help/${requestForGuide.taskId}/offers`;
+  await helper.route(offersUrl, async route => {
+    assert.equal((await helper.request.post(offersUrl, { data: route.request().postDataJSON() })).ok(), true);
+    expectedConflict = offersUrl;
+    await route.continue();
+  }, { times: 1 });
   await helperDialog.getByRole('button', { name: 'Offer help', exact: true }).click();
+  const offerError = helperDialog.getByRole('alert', { includeHidden: true });
+  await offerError.filter({ hasText: 'This help action is unavailable.' }).waitFor();
+  await helperDialog.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
+  assert.equal(await offerError.textContent(), 'Bu yardım işlemi şu anda kullanılamıyor.',
+    'a conflicting offer keeps its warning in the selected language');
+  assert.equal(await offerError.isVisible(), true);
+  await helperDialog.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+  await helperDialog.getByRole('button', { name: 'Close', exact: true }).click();
   await helper.getByText('I can proofread the guide.', { exact: true }).waitFor();
 
   const secondHelper = await browser.newContext({ baseURL });
   assert.equal((await secondHelper.request.post('/api/login', {
     data: { username: 'employee1_' + suffix, password },
   })).ok(), true);
-  const helpState = await (await helper.request.get('/api/state')).json();
-  const requestForGuide = helpState.helpRequests.find(request => request.requester === employeeName);
   const secondOffer = 'I can check the links.';
   assert.equal((await secondHelper.request.post(`/api/help/${requestForGuide.taskId}/offers`, {
     data: { note: secondOffer },
@@ -546,7 +560,7 @@ test('the owner and employee share the office layout and follow tasks at their d
       data: route.request().postDataJSON(),
     });
     assert.equal(competingSubmission.ok(), true);
-    expectedSubmissionConflict = revisionPath + '/submit';
+    expectedConflict = revisionPath + '/submit';
     await route.continue();
   }, { times: 1 });
   await employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }).click();
