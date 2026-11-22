@@ -475,7 +475,7 @@ function agentReviewDialog(details) {
     </form>`;
 }
 
-function renderDetail(task) {
+function renderDetail(task, versionChanged) {
   const drafts = new Map(Array.from(dialog.querySelectorAll('textarea'), area => [area.name, area]));
   const previousAgent = dialog.querySelector('select[name="agentId"]');
   const focused = document.activeElement;
@@ -488,10 +488,13 @@ function renderDetail(task) {
     if (!previous) continue;
     if (previous.value) {
       updated.value = previous.value;
-      const message = updated.form.querySelector('.form-message');
-      message.hidden = false;
-      message.dataset.messageKey = 'taskUpdated';
-      message.textContent = t.taskUpdated;
+      const previousWarning = previous.form.querySelector('.form-message[data-message-key="taskUpdated"]:not([hidden])');
+      if (versionChanged || previousWarning) {
+        const message = updated.form.querySelector('.form-message');
+        message.hidden = false;
+        message.dataset.messageKey = 'taskUpdated';
+        message.textContent = t.taskUpdated;
+      }
     }
     if (previous === focused) {
       updated.focus({ preventScroll: true });
@@ -599,7 +602,9 @@ function applyState(next) {
       || next.helpRequests.some(request => request.taskId === current.id)
         !== previous?.helpRequests.some(request => request.taskId === current.id)
       || (current.history.some(event => event.status === 'submitted')
-        && JSON.stringify(draftingAgents(next)) !== JSON.stringify(draftingAgents(previous)))) renderDetail(current);
+        && JSON.stringify(draftingAgents(next)) !== JSON.stringify(draftingAgents(previous)))) {
+      renderDetail(current, current.version !== previousTask?.version);
+    }
   } else if (activeDialog?.kind === 'task') {
     // The form stays mounted so a background refresh keeps unfinished fields.
     const select = dialog.querySelector('select[name="assigneeId"]');

@@ -455,6 +455,35 @@ test('the owner and employee share the office layout and follow tasks at their d
     'the selected agent stays selected after the draft is shown');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 
+  const stateResponse = await employee.request.get(`${baseURL}/api/state`);
+  const { user } = await stateResponse.json();
+  const revisionTitle = 'Edit the office announcement';
+  const assignment = await owner.request.post(`${baseURL}/api/tasks`, {
+    data: { title: revisionTitle, assigneeId: user.id, dueDate: '2027-01-15' },
+  });
+  assert.equal(assignment.ok(), true);
+  const { id: revisionTaskId } = await assignment.json();
+  const revisionPath = `${baseURL}/api/tasks/${revisionTaskId}`;
+  assert.equal((await employee.request.post(revisionPath + '/submit', {
+    data: { version: 0, evidence: 'Initial announcement' },
+  })).ok(), true);
+  assert.equal((await owner.request.post(revisionPath + '/review', {
+    data: { version: 1, decision: 'return', reason: 'Add a link' },
+  })).ok(), true);
+  await employee.getByRole('button', { name: new RegExp(revisionTitle) }).click();
+  await employeeDialog.locator('.detail-meta').getByText('Geri gönderildi', { exact: true }).waitFor();
+  const revisionEvidence = employeeDialog.getByLabel('Teslim kanıtı', { exact: true });
+  await revisionEvidence.fill('Announcement with revised wording');
+  const newAgentName = 'Duyuru yardımcısı';
+  assert.equal((await employee.request.post(`${baseURL}/api/agent-requests`, {
+    data: { name: newAgentName, clientKey: randomUUID() },
+  })).ok(), true);
+  await draftAgent.getByRole('option', { name: newAgentName, exact: true }).waitFor({ state: 'attached' });
+  assert.equal(await revisionEvidence.inputValue(), 'Announcement with revised wording');
+  assert.equal(await employeeDialog.locator('form[data-form="submit"] [role="alert"]').isVisible(), false,
+    'a changed agent list alone does not warn that the task changed');
+  await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
+
   let activeTerm = true;
   let startsAt = '2026-11-23T00:00:00+03:00';
   let sharedPreset = 'classic';
