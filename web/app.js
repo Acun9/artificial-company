@@ -479,6 +479,8 @@ function renderDetail(task) {
   const drafts = new Map(Array.from(dialog.querySelectorAll('textarea'), area => [area.name, area]));
   const previousAgent = dialog.querySelector('select[name="agentId"]');
   const focused = document.activeElement;
+  const focusDraftButton = focused?.matches('form[data-form="agent-draft"] button[type="submit"]')
+    && dialog.contains(focused);
   const scroll = dialog.scrollTop;
   dialog.innerHTML = taskDetail(task);
   for (const updated of dialog.querySelectorAll('textarea')) {
@@ -502,6 +504,9 @@ function renderDetail(task) {
     updatedAgent.value = previousAgent.value;
   }
   if (previousAgent === focused) updatedAgent?.focus({ preventScroll: true });
+  if (focusDraftButton) {
+    dialog.querySelector('form[data-form="agent-draft"] button[type="submit"]')?.focus({ preventScroll: true });
+  }
   dialog.scrollTop = scroll;
 }
 
