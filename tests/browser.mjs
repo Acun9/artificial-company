@@ -448,15 +448,28 @@ test('the owner and employee share the office layout and follow tasks at their d
   let activeTerm = true;
   let startsAt = '2026-11-23T00:00:00+03:00';
   let sharedPreset = 'classic';
+  const taskForWeeklyReview = 'Weekly review of a colleague’s submission';
   await employee.route('**/api/state', async route => {
     const response = await route.fetch();
     const snapshot = await response.json();
     snapshot.weeklyRoles = activeTerm ? [{ memberId: snapshot.user.id, seat: 1, startsAt,
       endsAt: '2026-12-07T00:00:00+03:00', reason: 'Browser trial', earnedPoints: 5, drawnByLot: false }] : [];
     snapshot.weeklyAppearance = { preset: sharedPreset, ownPreset: null, canPublish: activeTerm };
+    if (activeTerm) {
+      const approvedTask = snapshot.tasks.find(task => task.title === title);
+      const colleague = snapshot.members.find(member => member.name === team[0]);
+      snapshot.tasks.push({ ...approvedTask, id: -1, title: taskForWeeklyReview, assigneeId: colleague.id,
+        status: 'submitted', version: 3, agentDraft: null, history: approvedTask.history.slice(0, -1) });
+    }
     await route.fulfill({ response, json: snapshot });
   });
   await employee.reload();
+  await employee.getByRole('button', { name: 'Görevler', exact: true }).click();
+  await employee.getByRole('button', { name: new RegExp(taskForWeeklyReview) }).click();
+  await employeeDialog.getByRole('button', { name: 'Onayla', exact: true }).waitFor();
+  assert.equal(await draftAgent.count(), 0, 'a weekly reviewer cannot draft a summary for a colleague’s task');
+  await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
+  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
   const preset = employeeOffice.getByRole('combobox', { name: 'Ortak ofis görünümü' });
   await preset.selectOption('garden');
   await preset.focus();

@@ -421,7 +421,8 @@ function taskDetail(task) {
     ${longField('summary', t.helpSummary, t.helpShared)}${formMessage()}
     <div class="modal-footer">${submit(t.askHelp)}</div></form>` : '';
   const ownAgents = draftingAgents(state);
-  const canDraft = ownAgents.length && task.history.some(event => event.status === 'submitted');
+  const canDraft = (state.user.role === 'owner' || task.assigneeId === state.user.id)
+    && ownAgents.length && task.history.some(event => event.status === 'submitted');
   const draftForm = canDraft ? `<form class="form-stack detail-action" data-form="agent-draft">
     <label class="field"><span>${t.draftAgent}</span><select name="agentId" required>
       ${ownAgents.map(agent => `<option value="${agent.id}">${html(agent.name)}</option>`).join('')}
