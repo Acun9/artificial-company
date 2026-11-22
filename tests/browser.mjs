@@ -344,9 +344,33 @@ test('the owner and employee share the office layout and follow tasks at their d
   await helperDialog.getByLabel('How can you help?').fill('I can proofread the guide.');
   await helperDialog.getByRole('button', { name: 'Offer help', exact: true }).click();
   await helper.getByText('I can proofread the guide.', { exact: true }).waitFor();
+
+  const secondHelper = await browser.newContext({ baseURL });
+  assert.equal((await secondHelper.request.post('/api/login', {
+    data: { username: 'employee1_' + suffix, password },
+  })).ok(), true);
+  const helpState = await (await helper.request.get('/api/state')).json();
+  const requestForGuide = helpState.helpRequests.find(request => request.requester === employeeName);
+  const secondOffer = 'I can check the links.';
+  assert.equal((await secondHelper.request.post(`/api/help/${requestForGuide.taskId}/offers`, {
+    data: { note: secondOffer },
+  })).ok(), true);
+  await secondHelper.close();
+
   await employee.bringToFront();
-  await employee.getByRole('button', { name: 'Teklifi kabul et', exact: true }).click();
+  const secondAccept = employee.getByRole('listitem').filter({ hasText: secondOffer })
+    .getByRole('button', { name: 'Teklifi kabul et', exact: true });
+  await secondAccept.focus();
+  const originalAccept = await secondAccept.elementHandle();
+  assert.equal((await owner.request.post('/api/office/layout', { data: { managerDeskCount: 1 } })).ok(), true);
+  await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await employee.waitForFunction(button => !button.isConnected, originalAccept);
+  assert.equal(await secondAccept.evaluate(button => button === document.activeElement), true,
+    'background refresh keeps keyboard focus on the same help offer');
+  await employee.getByRole('listitem').filter({ hasText: 'I can proofread the guide.' })
+    .getByRole('button', { name: 'Teklifi kabul et', exact: true }).click();
   await employee.getByText('Kabul edildi', { exact: true }).waitFor();
+  assert.equal((await owner.request.post('/api/office/layout', { data: { managerDeskCount: 0 } })).ok(), true);
   await helper.bringToFront();
   await helper.getByText('Accepted', { exact: true }).waitFor();
 

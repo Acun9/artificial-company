@@ -542,7 +542,9 @@ function matchingButton(container, original) {
     if (original.dataset[key] === undefined) continue;
     const attribute = key.replace(/[A-Z]/g, char => '-' + char.toLowerCase());
     const buttons = container.querySelectorAll(`button[data-${attribute}]`);
-    return Array.from(buttons).find(button => button.dataset[key] === original.dataset[key]);
+    return Array.from(buttons).find(button => button.dataset[key] === original.dataset[key]
+      && button.dataset.requestId === original.dataset.requestId
+      && button.dataset.helperId === original.dataset.helperId);
   }
   return null;
 }
