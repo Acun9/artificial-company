@@ -235,6 +235,12 @@ test('the owner and employee share the office layout and follow tasks at their d
   const layout = owner.getByRole('combobox', { name: 'Manager desks', exact: true });
   await employeeDesk(owner).click();
   assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true');
+  await owner.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
+  assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true',
+    'changing the office language keeps the same desk selected');
+  await office.locator('.desk-caption.pinned').getByText(title + ' · Atandı', { exact: true }).waitFor();
+  await owner.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+  await office.locator('.desk-caption.pinned').getByText(title + ' · Assigned', { exact: true }).waitFor();
   await layout.focus();
   await employee.bringToFront();
   await taskButton(employee).click();

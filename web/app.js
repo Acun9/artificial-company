@@ -306,7 +306,10 @@ function agentsPanel() {
   return sections ? `<div class="help-list">${sections}</div>` : `<p class="muted">${t.noAgents}</p>`;
 }
 
-function renderWorkspace(pinnedDeskId) {
+function renderWorkspace(preserveDeskSelection = false) {
+  const pinnedDeskId = preserveDeskSelection
+    ? root.querySelector('.office-miniature button[data-desk][aria-pressed="true"]')?.dataset.desk
+    : undefined;
   releaseScene();
   const user = state.user;
   const pages = t.pages;
@@ -575,10 +578,8 @@ function notify(key, fallback) {
 function applyState(next) {
   const previous = state;
   if (previous && JSON.stringify(next) === JSON.stringify(previous)) return;
-  const pinnedDeskId = previous?.user.id === next.user.id && previous.company.id === next.company.id
-    && previous.project.id === next.project.id
-    ? root.querySelector('.office-miniature button[data-desk][aria-pressed="true"]')?.dataset.desk
-    : undefined;
+  const sameWorkspace = previous?.user.id === next.user.id && previous.company.id === next.company.id
+    && previous.project.id === next.project.id;
   if (previous && (previous.user.id !== next.user.id || previous.company.id !== next.company.id)) {
     closeDialog();
     page = 'office';
@@ -589,12 +590,10 @@ function applyState(next) {
   const appearancePublish = appearanceForm?.querySelector('button[type="submit"]');
   const currentTerm = previous?.weeklyRoles.find(role => role.memberId === previous.user.id);
   const nextTerm = next.weeklyRoles.find(role => role.memberId === next.user.id);
-  const sameAppearanceTerm = appearanceSelect && currentTerm && nextTerm
-    && currentTerm.startsAt === nextTerm.startsAt
-    && previous.user.id === next.user.id && previous.company.id === next.company.id
-    && previous.project.id === next.project.id;
+  const sameAppearanceTerm = sameWorkspace && appearanceSelect && currentTerm && nextTerm
+    && currentTerm.startsAt === nextTerm.startsAt;
   state = next;
-  renderWorkspace(pinnedDeskId);
+  renderWorkspace(sameWorkspace);
   if (sameAppearanceTerm) {
     const updated = root.querySelector('.appearance-form select');
     if (updated && !working && !appearanceSelect.selectedOptions[0]?.defaultSelected) {
@@ -754,7 +753,7 @@ function changeLanguage(control) {
   const scroll = dialog.scrollTop;
   selectLanguage(control.value);
   document.documentElement.lang = language;
-  if (state) renderWorkspace();
+  if (state) renderWorkspace(true);
   else if (root.querySelector('.connection-error')) {
     renderConnectionError(connectionError.key ? connectionError : { key: 'serverError' });
   } else renderAuth();
