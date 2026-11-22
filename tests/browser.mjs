@@ -229,10 +229,14 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.match(await employeeDesk(employee).getAttribute('aria-label'), new RegExp(projectName));
   assert.equal(await employee.getByRole('main').getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
 
+  const employeeWebGL = await employee.evaluateHandle(() => window.officeWebGLContext);
   await language.focus();
   await assignTask(owner, title, employeeName);
   await employee.bringToFront();
   await taskButton(employee).waitFor();
+  assert.equal(await employeeWebGL.evaluate(context => context === window.officeWebGLContext && !context.isContextLost()), true,
+    'a task update keeps the active office WebGL context');
+  await employeeWebGL.dispose();
   assert.equal(await language.evaluate(select => select === document.activeElement), true,
     'an incoming task keeps keyboard focus on the workspace language selector');
   await taskButton(owner).click();
@@ -438,7 +442,10 @@ test('the owner and employee share the office layout and follow tasks at their d
   await ownerDialog.getByRole('button', { name: 'Approve', exact: true }).click();
   await ownerDialog.getByText('Approved', { exact: true }).first().waitFor();
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const ownerWebGL = await owner.evaluateHandle(() => window.officeWebGLContext);
   await owner.getByRole('button', { name: 'Help board', exact: true }).click();
+  await owner.waitForFunction(context => context.isContextLost(), ownerWebGL);
+  await ownerWebGL.dispose();
   await owner.getByRole('button', { name: 'Verify contribution', exact: true }).click();
   await fillFields(ownerDialog, { 'Contribution points': '3', 'Contribution rationale': 'Found two typos.' });
   await ownerDialog.getByRole('button', { name: 'Verify contribution', exact: true }).click();

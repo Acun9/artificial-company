@@ -1,5 +1,6 @@
 import './app.css';
 import { mountOffice } from './office.js';
+import { makeAvatarStudio } from './office-avatars.js';
 import { officeDesks, projectColor } from './office-layout.mjs';
 import { language, roleName, selectLanguage, t } from './language.js';
 
@@ -32,6 +33,7 @@ let page = 'office';
 let authMode = 'register';
 let activeDialog = null;
 let releaseOffice;
+let avatarStudio;
 let requestNumber = 0;
 let working = false;
 let toastTimer;
@@ -85,14 +87,21 @@ function submit(label, style = 'primary', extra = '') {
   return `<button type="submit" class="btn ${style}" ${extra}>${label}</button>`;
 }
 
-function releaseScene() {
+function releaseScene(preserveAvatars = false) {
   releaseOffice?.();
   releaseOffice = undefined;
+  if (!preserveAvatars) {
+    avatarStudio?.dispose();
+    avatarStudio = undefined;
+  }
 }
 
 function startScene(members, office) {
   const stage = root.querySelector('.office-canvas');
-  if (stage) releaseOffice = mountOffice(stage, members, office);
+  if (stage) {
+    avatarStudio ??= makeAvatarStudio();
+    releaseOffice = mountOffice(stage, members, avatarStudio, office);
+  }
 }
 
 function renderAuth() {
@@ -306,11 +315,11 @@ function agentsPanel() {
   return sections ? `<div class="help-list">${sections}</div>` : `<p class="muted">${t.noAgents}</p>`;
 }
 
-function renderWorkspace(preserveDeskSelection = false) {
-  const pinnedDeskId = preserveDeskSelection
+function renderWorkspace(preserveOfficeState = false) {
+  const pinnedDeskId = preserveOfficeState
     ? root.querySelector('.office-miniature button[data-desk][aria-pressed="true"]')?.dataset.desk
     : undefined;
-  releaseScene();
+  releaseScene(preserveOfficeState && page === 'office');
   const user = state.user;
   const pages = t.pages;
   const subtitle = {

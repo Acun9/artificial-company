@@ -1,12 +1,11 @@
 import './office.css';
 import { deskTasks, helpVisits, officeDesks, projectColor } from './office-layout.mjs';
 import { officeFrame, paintOffice, project } from './office-illustration.js';
-import { makeAvatarStudio } from './office-avatars.js';
 import { roleName, t } from './language.js';
 
 const statusSymbols = { assigned: '⚑', submitted: '◷', returned: '↶', approved: '✓' };
 
-export function mountOffice(container, members, {
+export function mountOffice(container, members, studio, {
   managerDeskCount = 0, project: currentProject, tasks = [], user, helpRequests = [], agents = [], weeklyRoles = [],
   weeklyRanking = [],
   weeklyAppearance, pinnedDeskId,
@@ -34,7 +33,6 @@ export function mountOffice(container, members, {
   caption.setAttribute('aria-hidden', 'true');
   stage.append(canvas,caption);
   container.appendChild(stage);
-  const studio = makeAvatarStudio();
   const context = canvas.getContext('2d');
   const variations = new Map(desks.filter(desk => desk.kind !== 'manager' && desk.member)
     .map((desk,index)=>[desk.member.id,index]));
@@ -179,7 +177,6 @@ export function mountOffice(container, members, {
   return () => {
     events.abort();
     observer.disconnect();
-    studio.dispose();
     stage.remove();
   };
 }
