@@ -552,8 +552,22 @@ function applyState(next) {
     page = 'office';
   }
   const focused = document.activeElement;
+  const appearanceSelect = root.querySelector('.appearance-form select');
+  const currentTerm = previous?.weeklyRoles.find(role => role.memberId === previous.user.id);
+  const nextTerm = next.weeklyRoles.find(role => role.memberId === next.user.id);
+  const sameAppearanceTerm = appearanceSelect && currentTerm && nextTerm
+    && currentTerm.startsAt === nextTerm.startsAt
+    && previous.user.id === next.user.id && previous.company.id === next.company.id
+    && previous.project.id === next.project.id;
   state = next;
   renderWorkspace();
+  if (sameAppearanceTerm) {
+    const updated = root.querySelector('.appearance-form select');
+    if (updated && !working && !appearanceSelect.selectedOptions[0]?.defaultSelected) {
+      updated.value = appearanceSelect.value;
+    }
+    if (updated && appearanceSelect === focused) updated.focus({ preventScroll: true });
+  }
   if (activeDialog?.kind === 'detail') {
     const current = next.tasks.find(item => item.id === activeDialog.id);
     const previousTask = previous?.tasks.find(item => item.id === activeDialog.id);

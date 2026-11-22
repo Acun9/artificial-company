@@ -400,5 +400,36 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.bringToFront();
   await employeeOffice.getByText('8 masa', { exact:true }).waitFor();
   await employeeOffice.getByRole('button', { name:'Özet yardımcısı · Ajan masası', exact:true }).waitFor();
+
+  let activeTerm = true;
+  let startsAt = '2026-11-23T00:00:00+03:00';
+  let sharedPreset = 'classic';
+  await employee.route('**/api/state', async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.weeklyRoles = activeTerm ? [{ memberId: snapshot.user.id, seat: 1, startsAt,
+      endsAt: '2026-12-07T00:00:00+03:00', reason: 'Browser trial', earnedPoints: 5, drawnByLot: false }] : [];
+    snapshot.weeklyAppearance = { preset: sharedPreset, ownPreset: null, canPublish: activeTerm };
+    await route.fulfill({ response, json: snapshot });
+  });
+  await employee.reload();
+  const preset = employeeOffice.getByRole('combobox', { name: 'Ortak ofis görünümü' });
+  await preset.selectOption('garden');
+  await preset.focus();
+  sharedPreset = 'evening';
+  await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await employeeOffice.locator('[data-office-preset="evening"]').waitFor();
+  assert.equal(await preset.inputValue(), 'garden');
+  assert.equal(await preset.evaluate(select => select === document.activeElement), true);
+
+  startsAt = '2026-11-30T00:00:00+03:00';
+  sharedPreset = 'classic';
+  await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await employeeOffice.locator('[data-office-preset="classic"]').waitFor();
+  assert.equal(await preset.inputValue(), 'classic');
+
+  activeTerm = false;
+  await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await preset.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
 });
