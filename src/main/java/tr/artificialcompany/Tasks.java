@@ -80,7 +80,8 @@ class Tasks {
                            d.task_version >= (SELECT max(version) FROM ac_event
                                WHERE task_id = t.id AND status = 'submitted') AS current_submission
                     FROM ac_agent_draft d JOIN ac_agent a ON a.id = d.agent_id
-                    WHERE d.task_id = t.id ORDER BY d.id DESC LIMIT 1
+                    WHERE d.task_id = t.id
+                    ORDER BY current_submission DESC, d.id DESC LIMIT 1
                 ) draft ON true
                 WHERE
                 """ + QUERY_TASK_VISIBILITY;

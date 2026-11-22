@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 const server = process.env.AC_TEST_URL;
@@ -78,6 +78,21 @@ test('sample pilot completes assistance, score appeal, private score sharing and
   await owner(task + '/review', { decision: 'return', reason: 'Add the revised introduction', version: 1 });
   await employee(task + '/submit', { evidence: 'Introduction revised', version: 2 });
   await owner(task + '/review', { decision: 'approve', reason: 'Revision verified', version: 3 });
+
+  await owner(`agent-permissions/${employeeId}`, { allowed: true });
+  await employee('agent-requests', { name: 'Summary helper', clientKey: randomUUID() });
+  const [agent] = (await employee('state')).agents;
+  assert.ok([agent.id, id].every(Number.isSafeInteger));
+  await employee(task + '/agent-draft', { agentId: agent.id });
+  // Model a request for the first submission that finished after the revision's draft.
+  seed(ownerUsername, `INSERT INTO ac_agent_draft
+    (task_id,task_version,company_id,project_id,agent_id,requested_by,evidence_excerpt)
+    VALUES (${id},1,${company.id},${project.id},${agent.id},${employeeId},'Draft ready')`);
+  const draft = (await employee(task)).agentDraft;
+  assert.equal(draft.evidenceExcerpt, 'Introduction revised',
+    'a late draft for an earlier submission cannot replace the current draft');
+  assert.equal(draft.currentSubmission, true);
+
   await owner(offer + '/verify', { points: 3, reason: 'Corrected two errors' });
   await owner(offer + '/verify', { points: 3, reason: 'Corrected two errors' }, 409);
 
