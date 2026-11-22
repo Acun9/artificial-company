@@ -430,6 +430,7 @@ function taskDetail(task) {
   const draft = task.agentDraft;
   return `${dialogHeader(task.title, state.project.name)}<div class="modal-body task-detail">
     <div class="detail-meta">${statusBadge(task.status)}<span>${icon('team')} ${html(assignee?.name)}</span><span>${icon('clock')} ${html(dueText(task.dueDate))}</span></div>
+    ${formMessage()}
     ${task.description ? `<section class="detail-section"><h3>${t.description}</h3><p class="task-description">${html(task.description)}</p></section>` : ''}
     ${task.initialScore ? `<section class="detail-section"><h3>${t.initialPoints} · ${html(task.initialScore.points)}</h3>
       <p class="task-description">${html(task.initialScore.reason)}</p></section>` : ''}
@@ -669,8 +670,8 @@ async function sync() {
   }
 }
 
-function reportError(form, error) {
-  const output = form?.querySelector('.form-message');
+function reportError(form, error, fallback) {
+  const output = form?.querySelector('.form-message') ?? fallback;
   if (output?.isConnected) {
     setMessage(output, error.key, error.message);
     output.hidden = false;
@@ -681,6 +682,9 @@ function reportError(form, error) {
 
 async function mutate(path, body, completed, form) {
   if (working) return;
+  const originatingDialog = form && dialog.contains(form) ? activeDialog : null;
+  const detailMessage = () => originatingDialog?.kind === 'detail' && activeDialog === originatingDialog
+    ? dialog.querySelector('.task-detail > .form-message') : null;
   working = true;
   ++requestNumber;
   const controls = [...(form || root).querySelectorAll('button[type="submit"], button[data-action="logout"]')];
@@ -688,6 +692,8 @@ async function mutate(path, body, completed, form) {
   document.querySelectorAll('[data-language], [data-manager-desks]').forEach(control => { control.disabled = true; });
   const output = form?.querySelector('.form-message');
   if (output) output.hidden = true;
+  const previousMessage = detailMessage();
+  if (previousMessage) previousMessage.hidden = true;
   try {
     await api(path, body);
     await completed();
@@ -697,7 +703,9 @@ async function mutate(path, body, completed, form) {
       notify('sessionExpired');
     } else {
       if (error.status === 409 && state) await sync();
-      reportError(form?.isConnected ? form : dialog.querySelector('form'), error);
+      const currentForm = form?.isConnected ? form : originatingDialog && activeDialog === originatingDialog
+        ? dialog.querySelector(`form[data-form="${CSS.escape(form.dataset.form)}"]`) : null;
+      reportError(currentForm, error, detailMessage());
     }
   } finally {
     working = false;

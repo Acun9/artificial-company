@@ -118,6 +118,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   });
   t.after(() => browser.close());
   const errors = [];
+  let expectedSubmissionConflict;
   async function newSession(locale) {
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 1000 }, locale });
     const page = await context.newPage();
@@ -138,6 +139,10 @@ test('the owner and employee share the office layout and follow tasks at their d
       if (message.location().url.endsWith('/api/state') && message.text().includes('401')) return;
       // The employee first signs in with an incorrect password to check the localized error.
       if (message.location().url.endsWith('/api/login') && message.text().includes('401')) return;
+      if (message.location().url === expectedSubmissionConflict && message.text().includes('status of 409')) {
+        expectedSubmissionConflict = undefined;
+        return;
+      }
       errors.push(message.text() + ' (' + message.location().url + ')');
     });
     await page.goto('/');
@@ -222,8 +227,18 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.getByLabel('Teslim kanıtı', { exact: true }).fill(initialEvidence);
   await employeeDialog.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
   assert.equal(await employeeDialog.getByLabel('Submission evidence', { exact: true }).inputValue(), initialEvidence);
+  await employee.route('**/api/tasks/*/submit', async route => {
+    const request = route.request();
+    const competingSubmission = await employee.request.post(request.url(), { data: request.postDataJSON() });
+    assert.equal(competingSubmission.ok(), true);
+    expectedSubmissionConflict = request.url();
+    await route.continue();
+  }, { times: 1 });
   await employeeDialog.getByRole('button', { name: 'Submit work', exact: true }).click();
   await expectStatus(employee, 'In review');
+  const conflict = employeeDialog.locator('.task-detail > [role="alert"]');
+  assert.deepEqual(await conflict.allTextContents(), ['The task has been updated. Refresh it and try again.']);
+  assert.equal(await conflict.isVisible(), true);
   await employeeDialog.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
   await expectStatus(employee, 'İncelemede');
 
