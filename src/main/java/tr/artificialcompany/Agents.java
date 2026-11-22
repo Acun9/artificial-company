@@ -170,7 +170,7 @@ class Agents {
         return new ApiFailure(HttpStatus.FORBIDDEN, key);
     }
 
-    void saveDraft(OfficeAccess.Scope scope, Task task, Long agentId, String evidence) {
+    void saveDraft(OfficeAccess.Scope scope, Task task, Long agentId, int submissionVersion, String evidence) {
         if (agentId == null) throw ApiFailure.invalid("agent.select");
         String excerpt = evidence.replaceAll("(?U)\\s+", " ").strip();
         int limit = 400;
@@ -180,8 +180,14 @@ class Agents {
         requireAssignedAgent(scope, agentId);
         db.update("""
                 INSERT INTO ac_agent_draft (task_id, task_version, company_id, project_id, agent_id, requested_by,
-                                            evidence_excerpt) VALUES (?, ?, ?, ?, ?, ?, ?)
+                                            evidence_excerpt)
+                SELECT ?, ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM ac_agent_draft
+                    WHERE task_id = ? AND agent_id = ? AND task_version BETWEEN ? AND ?
+                )
                 ON CONFLICT (task_id, task_version, agent_id) DO NOTHING
-                """, task.id(), task.version(), scope.company().id(), scope.project().id(), agentId, scope.user().id(), excerpt);
+                """, task.id(), submissionVersion, scope.company().id(), scope.project().id(), agentId, scope.user().id(), excerpt,
+                task.id(), agentId, submissionVersion, task.version());
     }
 }

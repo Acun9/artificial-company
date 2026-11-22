@@ -326,6 +326,9 @@ test('granted permissions allow direct creation but every parent agent needs a s
   const draft = (await employee('GET', taskPath)).agentDraft;
   assert.equal(draft.evidenceExcerpt, 'Revised submission');
   assert.equal(draft.currentSubmission, true);
+  await employee('POST', taskPath + '/agent-draft', { agentId:parent.id });
+  assert.deepEqual((await employee('GET', taskPath)).agentDraft, draft,
+    'repeating a draft after an approval keeps the original draft for the same submission');
   const childPath = '/agents/' + parent.id + '/child-requests';
   await other('POST', childPath, { name:'Wrong company', clientKey:randomUUID() }, 403);
   const child = await employee('POST', childPath, { name:'Child agent', clientKey:randomUUID() });

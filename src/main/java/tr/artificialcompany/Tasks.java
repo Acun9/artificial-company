@@ -120,10 +120,15 @@ class Tasks {
     public void draftSubmission(long userId, long taskId, NewAgentDraft input) {
         Scope scope = access.forUser(userId);
         Task task = visibleTasks(scope, taskId, false).stream().findFirst().orElseThrow(ApiFailure::taskMissing);
-        String evidence = task.history().stream().filter(event -> event.status().equals("submitted"))
-                .reduce((earlier, latest) -> latest).map(Event::note)
+        record Submission(int version, String evidence) {}
+        Submission submission = db.query("""
+                SELECT version, note FROM ac_event
+                WHERE task_id = ? AND version <= ? AND status = 'submitted'
+                ORDER BY version DESC LIMIT 1
+                """, (row, index) -> new Submission(row.getInt("version"), row.getString("note")),
+                task.id(), task.version()).stream().findFirst()
                 .orElseThrow(() -> ApiFailure.invalid("agent.noSubmission"));
-        agents.saveDraft(scope, task, input.agentId(), evidence);
+        agents.saveDraft(scope, task, input.agentId(), submission.version(), submission.evidence());
     }
 
     @Transactional
