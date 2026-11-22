@@ -130,6 +130,12 @@ function paintSoftware(canvas, person) {
 export function makeAvatarStudio() {
   const buffer=document.createElement('canvas');
   let renderer;
+  function releaseRenderer() {
+    if (!renderer) return;
+    renderer.dispose();
+    if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
+    renderer = undefined;
+  }
   try {
     const context=buffer.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true});
     if(context) {
@@ -137,7 +143,9 @@ export function makeAvatarStudio() {
       renderer.setSize(160,194,false);
       renderer.setClearColor(0,0);
     }
-  } catch { /* The software camera handles denied or unavailable WebGL. */ }
+  } catch {
+    releaseRenderer();
+  }
   const scene=new THREE.Scene();
   const camera=new THREE.OrthographicCamera(bounds.left,bounds.right,bounds.top,bounds.bottom,.1,21);
   camera.position.copy(cameraDirection).multiplyScalar(9);camera.lookAt(0,0,0);
@@ -170,7 +178,7 @@ export function makeAvatarStudio() {
     },
     dispose() {
       sprites.clear();
-      if(renderer) {renderer.dispose();renderer.forceContextLoss();}
+      releaseRenderer();
     }
   };
 }

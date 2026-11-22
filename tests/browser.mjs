@@ -632,3 +632,57 @@ test('the owner and employee share the office layout and follow tasks at their d
   })), true, 'avatars stay visible when an active WebGL context is lost');
   assert.deepEqual(errors, []);
 });
+
+test('the office preview renders avatars after WebGL setup fails', async t => {
+  const browser = await chromium.launch({
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  t.after(() => browser.close());
+  const preview = await browser.newPage({ baseURL });
+  await preview.addInitScript(() => {
+    window.setupFailures = 0;
+    window.gpuDraws = 0;
+    window.previewAvatar = undefined;
+    const gpuCanvases = new WeakSet();
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (...args) {
+      const context = getContext.apply(this, args);
+      if (args[0] === 'webgl2' && context) gpuCanvases.add(this);
+      return context;
+    };
+    const width = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width');
+    Object.defineProperty(HTMLCanvasElement.prototype, 'width', {
+      ...width,
+      set(value) {
+        if (value === 160 && gpuCanvases.has(this)) {
+          window.setupFailures++;
+          throw new DOMException('Cannot resize the WebGL canvas', 'InvalidStateError');
+        }
+        width.set.call(this, value);
+      },
+    });
+    const drawElements = WebGL2RenderingContext.prototype.drawElements;
+    WebGL2RenderingContext.prototype.drawElements = function (...args) {
+      window.gpuDraws++;
+      return drawElements.apply(this, args);
+    };
+    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
+      if (this.canvas.closest?.('.auth-scene') && source.width === 160 && source.height === 194) {
+        window.previewAvatar = source;
+      }
+      return drawImage.call(this, source, ...args);
+    };
+  });
+  await preview.goto('/');
+  await preview.getByRole('button', { name: 'Create company', exact: true }).waitFor();
+  assert.equal(await preview.evaluate(() => window.setupFailures), 1);
+  assert.equal(await preview.evaluate(() => window.gpuDraws), 0,
+    'a partially initialized renderer never draws');
+  assert.equal(await preview.evaluate(() => {
+    const canvas = window.previewAvatar;
+    const data = canvas?.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    return data?.some((alpha, index) => index % 4 === 3 && alpha > 0);
+  }), true, 'the preview still paints a visible avatar');
+});
