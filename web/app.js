@@ -435,7 +435,7 @@ function taskDetail(task) {
     ${task.initialScore ? `<section class="detail-section"><h3>${t.initialPoints} · ${html(task.initialScore.points)}</h3>
       <p class="task-description">${html(task.initialScore.reason)}</p></section>` : ''}
     ${draft ? `<section class="detail-section"><h3>${t.agentDraft}</h3><p>${html(draft.agent)} ·
-      ${draft.taskVersion === task.version ? t.evidenceExcerpt : t.olderEvidenceExcerpt}</p>
+      ${draft.currentSubmission ? t.evidenceExcerpt : t.olderEvidenceExcerpt}</p>
       <p class="task-description">${html(draft.evidenceExcerpt)}</p></section>` : ''}
     ${timeline(task)}${form}${helpForm}${draftForm}</div>`;
 }

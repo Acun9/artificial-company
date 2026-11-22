@@ -70,13 +70,15 @@ class Tasks {
         String sql = """
                 SELECT t.id, t.title, t.description, t.assignee_id, t.due_date, t.status, t.version,
                        t.initial_points, t.score_reason, draft.agent, draft.task_version AS draft_version,
-                       draft.evidence_excerpt, draft.created_at AS draft_created_at,
+                       draft.evidence_excerpt, draft.created_at AS draft_created_at, draft.current_submission,
                        e.status AS event_status, e.recorded_at, e.note, actor.name AS actor
                 FROM ac_task t
                 JOIN ac_event e ON e.task_id = t.id
                 JOIN ac_member actor ON actor.id = e.actor_id
                 LEFT JOIN LATERAL (
-                    SELECT a.name AS agent, d.task_version, d.evidence_excerpt, d.created_at
+                    SELECT a.name AS agent, d.task_version, d.evidence_excerpt, d.created_at,
+                           d.task_version >= (SELECT max(version) FROM ac_event
+                               WHERE task_id = t.id AND status = 'submitted') AS current_submission
                     FROM ac_agent_draft d JOIN ac_agent a ON a.id = d.agent_id
                     WHERE d.task_id = t.id ORDER BY d.id DESC LIMIT 1
                 ) draft ON true
@@ -101,7 +103,8 @@ class Tasks {
                 InitialScore score = points == null ? null : new InitialScore(points, rs.getString("score_reason"));
                 String agent = rs.getString("agent");
                 AgentDraft draft = agent == null ? null : new AgentDraft(agent, rs.getInt("draft_version"),
-                        rs.getString("evidence_excerpt"), rs.getTimestamp("draft_created_at").toInstant());
+                        rs.getString("evidence_excerpt"), rs.getTimestamp("draft_created_at").toInstant(),
+                        rs.getBoolean("current_submission"));
                 current = new Task(id, rs.getString("title"), rs.getString("description"), rs.getLong("assignee_id"),
                         rs.getObject("due_date", LocalDate.class), rs.getString("status"),
                         rs.getInt("version"), score, draft, new ArrayList<>());

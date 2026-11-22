@@ -311,6 +311,21 @@ test('granted permissions allow direct creation but every parent agent needs a s
   await employee('POST', '/agent-requests', direct);
   const [parent] = (await employee('GET', '/state')).agents;
   assert.equal(parent.name, 'Parent agent');
+  const { id: taskId } = await owner('POST', '/tasks', {
+    title:'Draft freshness', assigneeId:employeeId, dueDate:'2027-01-15',
+  });
+  const taskPath = '/tasks/' + taskId;
+  await employee('POST', taskPath + '/submit', { evidence:'First submission', version:0 });
+  await employee('POST', taskPath + '/agent-draft', { agentId:parent.id });
+  await owner('POST', taskPath + '/review', { decision:'return', reason:'Please revise', version:1 });
+  assert.equal((await employee('GET', taskPath)).agentDraft.currentSubmission, true);
+  await employee('POST', taskPath + '/submit', { evidence:'Revised submission', version:2 });
+  assert.equal((await employee('GET', taskPath)).agentDraft.currentSubmission, false);
+  await employee('POST', taskPath + '/agent-draft', { agentId:parent.id });
+  await owner('POST', taskPath + '/review', { decision:'approve', reason:'Revision accepted', version:3 });
+  const draft = (await employee('GET', taskPath)).agentDraft;
+  assert.equal(draft.evidenceExcerpt, 'Revised submission');
+  assert.equal(draft.currentSubmission, true);
   const childPath = '/agents/' + parent.id + '/child-requests';
   await other('POST', childPath, { name:'Wrong company', clientKey:randomUUID() }, 403);
   const child = await employee('POST', childPath, { name:'Child agent', clientKey:randomUUID() });

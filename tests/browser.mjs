@@ -440,7 +440,7 @@ test('the owner and employee share the office layout and follow tasks at their d
     'the drafting agent selector keeps keyboard focus as a new agent appears');
   const selectedAgent = await draftAgent.selectOption({ label: 'İkinci özet yardımcısı' });
   await employeeDialog.getByRole('button', { name: 'Teslim özeti taslağı oluştur' }).click();
-  await employeeDialog.getByText(/İkinci özet yardımcısı ·/).waitFor();
+  await employeeDialog.getByText('İkinci özet yardımcısı · Teslimden alıntı', { exact: true }).waitFor();
   assert.equal(await draftAgent.inputValue(), selectedAgent[0],
     'the selected agent stays selected after the draft is shown');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();

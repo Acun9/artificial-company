@@ -40,7 +40,7 @@ final class OfficeData {
     record ScoreReview(long taskId, String taskTitle, InitialScore initialScore, String nextAction, List<ScoreEvent> history) {}
     record AgentDesk(long id, String name, boolean assignedToYou) {}
     record NewAgentDraft(Long agentId) {}
-    record AgentDraft(String agent, int taskVersion, String evidenceExcerpt, Instant at) {}
+    record AgentDraft(String agent, int taskVersion, String evidenceExcerpt, Instant at, boolean currentSubmission) {}
     record NewAgentRequest(UUID clientKey, String name) {}
     record AgentRequest(long id, String name, String status, String requester, String parent, String reviewer,
                         String reviewReason) {}
