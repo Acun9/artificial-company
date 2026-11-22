@@ -213,7 +213,13 @@ test('the owner and employee share the office layout and follow tasks at their d
   const login = employee.locator('form');
   await fillFields(login, { 'Kullanıcı adı': employeeUser, Parola: password + '-incorrect' });
   await login.getByRole('button', { name: 'Oturum aç', exact: true }).click();
-  await login.getByRole('alert').filter({ hasText: 'Kullanıcı adı veya parola hatalı.' }).waitFor();
+  const loginError = login.getByRole('alert', { includeHidden: true });
+  await loginError.filter({ hasText: 'Kullanıcı adı veya parola hatalı.' }).waitFor();
+  await language.selectOption('en');
+  assert.equal(await loginError.textContent(), 'Incorrect username or password.',
+    'an unsuccessful login keeps its warning in the selected language');
+  assert.equal(await loginError.isVisible(), true);
+  await employee.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
   await login.getByLabel('Parola', { exact: true }).fill(password);
   await login.getByRole('button', { name: 'Oturum aç', exact: true }).click();
   await employee.locator('.sidebar-user').getByText(employeeName).waitFor();

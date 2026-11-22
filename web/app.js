@@ -630,6 +630,12 @@ function applyState(next) {
   }
 }
 
+const localizedApiErrors = new Map([
+  ['account.badLogin', 'badLogin'],
+  ['help.unavailable', 'helpUnavailable'],
+  ['task.changed', 'taskChanged'],
+]);
+
 async function api(path, body) {
   let response;
   const headers = { Accept: 'application/json', 'Accept-Language': language };
@@ -648,9 +654,7 @@ async function api(path, body) {
   const result = await response.json().catch(() => null);
   if (!response.ok || result == null) {
     const error = new Error(result?.error || t.serverError);
-    if (!result?.error) error.key = 'serverError';
-    if (result?.code === 'task.changed') error.key = 'taskChanged';
-    if (result?.code === 'help.unavailable') error.key = 'helpUnavailable';
+    error.key = localizedApiErrors.get(result?.code) ?? (result?.error ? undefined : 'serverError');
     error.status = response.status;
     throw error;
   }
