@@ -620,8 +620,9 @@ function applyState(next) {
     select.replaceChildren(...next.members.filter(member => member.role === 'employee').map(member => new Option(member.name, member.id)));
     if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
   } else if (!dialog.open && !focused?.isConnected) {
-    const replacement = focused?.matches('[data-manager-desks]')
-      ? root.querySelector('[data-manager-desks]')
+    const focusableSelector = ['[data-manager-desks]', '[data-language]'].find(selector => focused?.matches(selector));
+    const replacement = focusableSelector
+      ? root.querySelector(focusableSelector)
       : matchingButton(root, focused);
     replacement?.focus({ preventScroll: true });
   }

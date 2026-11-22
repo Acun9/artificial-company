@@ -211,7 +211,12 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.match(await employeeDesk(employee).getAttribute('aria-label'), new RegExp(projectName));
   assert.equal(await employee.getByRole('main').getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
 
+  await language.focus();
   await assignTask(owner, title, employeeName);
+  await employee.bringToFront();
+  await taskButton(employee).waitFor();
+  assert.equal(await language.evaluate(select => select === document.activeElement), true,
+    'an incoming task keeps keyboard focus on the workspace language selector');
   await taskButton(owner).click();
   await expectStatus(owner, 'Assigned');
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
