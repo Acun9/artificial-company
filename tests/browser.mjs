@@ -663,7 +663,8 @@ test('the owner and employee share the office layout and follow tasks at their d
   const ownerDesk = office.getByRole('button', { name: ownerName + ' · Company owner', exact: true });
   await ownerDesk.waitFor();
   await owner.evaluate(() => {
-    window.officeWebGLContext.getExtension('WEBGL_lose_context').loseContext();
+    window.officeWebGLExtension = window.officeWebGLContext.getExtension('WEBGL_lose_context');
+    window.officeWebGLExtension.loseContext();
     window.avatarSprites = [];
   });
   await owner.waitForFunction(() => window.officeWebGLContext.isContextLost());
@@ -672,6 +673,13 @@ test('the owner and employee share the office layout and follow tasks at their d
     const { data } = sprite.getContext('2d').getImageData(0, 0, sprite.width, sprite.height);
     return data.some((alpha, index) => index % 4 === 3 && alpha > 0);
   })), true, 'avatars stay visible when an active WebGL context is lost');
+  const drawsBeforeRestore = await owner.evaluate(() => window.avatarDrawCalls);
+  await owner.evaluate(() => window.officeWebGLExtension.restoreContext());
+  await owner.waitForFunction(() => !window.officeWebGLContext.isContextLost());
+  await owner.getByRole('button', { name: 'Office', exact: true }).focus();
+  await ownerDesk.focus();
+  assert.ok(await owner.evaluate(() => window.avatarDrawCalls) > drawsBeforeRestore,
+    'the same avatar pose uses WebGL again after the context is restored');
   assert.deepEqual(errors, []);
 });
 

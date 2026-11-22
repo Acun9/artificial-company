@@ -156,13 +156,16 @@ export function makeAvatarStudio() {
   return {
     sprite(member,variation,attentive) {
       const key=[member.role,variation,attentive].join('/');
-      if(sprites.has(key))return sprites.get(key);
+      const webgl = renderer?.getContext();
+      const webglAvailable = webgl && !webgl.isContextLost();
+      const cached = sprites.get(key);
+      if (cached && (cached.drawnWithWebgl || !webglAvailable)) return cached.canvas;
       const person=makePerson(member,variation,attentive);
       scene.add(person);
       const canvas=document.createElement('canvas');canvas.width=160;canvas.height=194;
-      const webgl = renderer?.getContext();
-      if (webgl && !webgl.isContextLost()) renderer.render(scene, camera);
-      if (webgl && !webgl.isContextLost()) {
+      if (webglAvailable) renderer.render(scene, camera);
+      const drawnWithWebgl = webglAvailable && !webgl.isContextLost();
+      if (drawnWithWebgl) {
         canvas.getContext('2d').drawImage(buffer,0,0);
       } else paintSoftware(canvas,person);
       scene.remove(person);
@@ -170,7 +173,7 @@ export function makeAvatarStudio() {
       person.traverse(item=>{if(item.isMesh){geometries.add(item.geometry);materials.add(item.material);}});
       for(const geometry of geometries)geometry.dispose();
       for(const material of materials)material.dispose();
-      sprites.set(key,canvas);
+      sprites.set(key, { canvas, drawnWithWebgl });
       return canvas;
     },
     draw(ctx,desk,foot,variation,attentive) {
