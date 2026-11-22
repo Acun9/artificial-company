@@ -627,6 +627,7 @@ async function api(path, body) {
   if (!response.ok || result == null) {
     const error = new Error(result?.error || t.serverError);
     if (!result?.error) error.key = 'serverError';
+    if (result?.code === 'task.changed') error.key = 'taskChanged';
     error.status = response.status;
     throw error;
   }
@@ -724,6 +725,7 @@ function showPage(id, trigger) {
 
 function changeLanguage(control) {
   const container = activeDialog ? dialog : root;
+  const detailMessage = container.querySelector('.task-detail > .form-message:not([hidden])');
   const previousForms = new Map(Array.from(container.querySelectorAll('form[data-form]'),
     form => [form.dataset.form, form]));
   const scroll = dialog.scrollTop;
@@ -734,6 +736,13 @@ function changeLanguage(control) {
     renderConnectionError(connectionError.key ? connectionError : { key: 'serverError' });
   } else renderAuth();
   if (activeDialog) renderDialog(activeDialog);
+  if (detailMessage?.dataset.messageKey) {
+    const output = container.querySelector('.task-detail > .form-message');
+    if (output) {
+      setMessage(output, detailMessage.dataset.messageKey);
+      output.hidden = false;
+    }
+  }
 
   for (const form of container.querySelectorAll('form[data-form]')) {
     const previousForm = previousForms.get(form.dataset.form);

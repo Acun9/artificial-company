@@ -55,6 +55,6 @@ class ApiErrors extends DefaultErrorAttributes {
     private ResponseEntity<Map<String, String>> error(HttpStatus status, Locale locale, String key, Object... arguments) {
         String message = messages.getMessage(key, arguments, locale);
         return ResponseEntity.status(status).header("Content-Language", locale.toLanguageTag())
-                .body(Map.of("error", message));
+                .body(Map.of("error", message, "code", key));
     }
 }

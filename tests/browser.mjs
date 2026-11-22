@@ -241,6 +241,8 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await conflict.isVisible(), true);
   await employeeDialog.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
   await expectStatus(employee, 'İncelemede');
+  assert.equal(await conflict.textContent(), 'Görev güncellendi. Son durumu açıp yeniden deneyin.');
+  assert.equal(await conflict.isVisible(), true);
 
   await owner.bringToFront();
   await employeeDesk(owner).locator('[data-status="submitted"]').waitFor();

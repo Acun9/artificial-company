@@ -174,7 +174,8 @@ test('two sessions complete a return, resubmission and approval while other acco
   assert.equal(returned.history.at(-1).note, returnNote);
   const evidence = 'https://example.org/submissions/welcome';
   await employee('POST', path + '/submit', {evidence,version:returned.version});
-  await owner('POST', path + '/review', {decision:'approve',reason:'Stale review',version:submitted.version}, 409);
+  const conflict = await owner('POST', path + '/review', {decision:'approve',reason:'Stale review',version:submitted.version}, 409);
+  assert.equal(conflict.code, 'task.changed');
   const revised = await owner('GET', path);
 
   const colleague = browserSession();
