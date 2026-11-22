@@ -125,6 +125,18 @@ test('the owner and employee share the office layout and follow tasks at their d
     page.setDefaultTimeout(15_000);
     await page.addInitScript(() => {
       window.avatarDrawCalls = 0;
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (...args) {
+        const context = getContext.apply(this, args);
+        if (args[0] === 'webgl2' && context) window.officeWebGLContext = context;
+        return context;
+      };
+      const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.drawImage = function (sprite, ...args) {
+        if (window.avatarSprites && this.canvas.closest?.('.office-miniature')
+          && sprite.width === 160 && sprite.height === 194) window.avatarSprites.push(sprite);
+        return drawImage.call(this, sprite, ...args);
+      };
       const prototype = WebGL2RenderingContext.prototype;
       const drawElements = prototype.drawElements;
       prototype.drawElements = function (...args) {
@@ -590,5 +602,20 @@ test('the owner and employee share the office layout and follow tasks at their d
   activeTerm = false;
   await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
   await preset.waitFor({ state: 'detached' });
+
+  await owner.bringToFront();
+  await owner.getByRole('button', { name: 'Office', exact: true }).click();
+  const ownerDesk = office.getByRole('button', { name: ownerName + ' · Company owner', exact: true });
+  await ownerDesk.waitFor();
+  await owner.evaluate(() => {
+    window.officeWebGLContext.getExtension('WEBGL_lose_context').loseContext();
+    window.avatarSprites = [];
+  });
+  await owner.waitForFunction(() => window.officeWebGLContext.isContextLost());
+  await ownerDesk.focus();
+  assert.equal(await owner.evaluate(() => window.avatarSprites.length > 0 && window.avatarSprites.every(sprite => {
+    const { data } = sprite.getContext('2d').getImageData(0, 0, sprite.width, sprite.height);
+    return data.some((alpha, index) => index % 4 === 3 && alpha > 0);
+  })), true, 'avatars stay visible when an active WebGL context is lost');
   assert.deepEqual(errors, []);
 });

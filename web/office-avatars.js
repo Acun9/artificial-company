@@ -152,8 +152,9 @@ export function makeAvatarStudio() {
       const person=makePerson(member,variation,attentive);
       scene.add(person);
       const canvas=document.createElement('canvas');canvas.width=160;canvas.height=194;
-      if(renderer) {
-        renderer.render(scene,camera);
+      const webgl = renderer?.getContext();
+      if (webgl && !webgl.isContextLost()) renderer.render(scene, camera);
+      if (webgl && !webgl.isContextLost()) {
         canvas.getContext('2d').drawImage(buffer,0,0);
       } else paintSoftware(canvas,person);
       scene.remove(person);
