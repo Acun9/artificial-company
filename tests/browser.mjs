@@ -412,10 +412,15 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await draftAgent.getByRole('option').count(), 1,
     'an approved agent appears in the task dialog that was already open');
   assert.equal(await draftAgent.getByRole('option').first().textContent(), 'Özet yardımcısı');
+  await draftAgent.focus();
   const secondAgent = await employee.request.post(`${baseURL}/api/agent-requests`, {
     data: { name: 'İkinci özet yardımcısı', clientKey: randomUUID() },
   });
   assert.equal(secondAgent.ok(), true);
+  await draftAgent.getByRole('option', { name: 'İkinci özet yardımcısı', exact: true })
+    .waitFor({ state: 'attached' });
+  assert.equal(await draftAgent.evaluate(select => select === document.activeElement), true,
+    'the drafting agent selector keeps keyboard focus as a new agent appears');
   const selectedAgent = await draftAgent.selectOption({ label: 'İkinci özet yardımcısı' });
   await employeeDialog.getByRole('button', { name: 'Teslim özeti taslağı oluştur' }).click();
   await employeeDialog.getByText(/İkinci özet yardımcısı ·/).waitFor();

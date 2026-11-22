@@ -499,6 +499,7 @@ function renderDetail(task) {
     && Array.from(updatedAgent.options).some(option => option.value === previousAgent.value)) {
     updatedAgent.value = previousAgent.value;
   }
+  if (previousAgent === focused) updatedAgent?.focus({ preventScroll: true });
   dialog.scrollTop = scroll;
 }
 
