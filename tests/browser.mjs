@@ -209,6 +209,9 @@ test('the owner and employee share the office layout and follow tasks at their d
   await assignTask(owner, title, employeeName);
   await taskButton(owner).click();
   await expectStatus(owner, 'Assigned');
+  await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const layout = owner.getByRole('combobox', { name: 'Manager desks', exact: true });
+  await layout.focus();
   await employee.bringToFront();
   await taskButton(employee).click();
   await expectStatus(employee, 'Atandı');
@@ -225,6 +228,10 @@ test('the owner and employee share the office layout and follow tasks at their d
   await expectStatus(employee, 'İncelemede');
 
   await owner.bringToFront();
+  await employeeDesk(owner).locator('[data-status="submitted"]').waitFor();
+  assert.equal(await layout.evaluate(select => select === document.activeElement), true,
+    'background task updates preserve keyboard focus on Manager desks');
+  await taskButton(owner).click();
   await expectStatus(owner, 'In review');
   await ownerDialog.getByText(initialEvidence, { exact: true }).waitFor();
   await ownerDialog.getByLabel('Review notes', { exact: true }).fill(returnReason);
@@ -260,7 +267,6 @@ test('the owner and employee share the office layout and follow tasks at their d
     await office.getByText((employeeCount + 1) + ' desks', { exact: true }).waitFor();
   }
 
-  const layout = owner.getByRole('combobox', { name: 'Manager desks', exact: true });
   assert.equal(await layout.inputValue(), '0');
   for (const managerDesks of [0, 1, 2, 1, 0]) {
     const total = 7 + managerDesks;
