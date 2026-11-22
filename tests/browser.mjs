@@ -503,11 +503,15 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.locator('.detail-meta').getByText('Geri gönderildi', { exact: true }).waitFor();
   const revisionEvidence = employeeDialog.getByLabel('Teslim kanıtı', { exact: true });
   await revisionEvidence.fill('Announcement with revised wording');
+  const dialogLanguage = employeeDialog.getByRole('combobox', { name: 'Dil', exact: true });
+  await dialogLanguage.focus();
   const newAgentName = 'Duyuru yardımcısı';
   assert.equal((await employee.request.post(`${baseURL}/api/agent-requests`, {
     data: { name: newAgentName, clientKey: randomUUID() },
   })).ok(), true);
   await draftAgent.getByRole('option', { name: newAgentName, exact: true }).waitFor({ state: 'attached' });
+  assert.equal(await dialogLanguage.evaluate(select => select === document.activeElement), true,
+    'refreshing the task card keeps keyboard focus on its language selector');
   assert.equal(await revisionEvidence.inputValue(), 'Announcement with revised wording');
   assert.equal(await employeeDialog.locator('form[data-form="submit"] [role="alert"]').isVisible(), false,
     'a changed agent list alone does not warn that the task changed');
