@@ -475,6 +475,7 @@ function agentReviewDialog(details) {
 
 function renderDetail(task) {
   const drafts = new Map(Array.from(dialog.querySelectorAll('textarea'), area => [area.name, area]));
+  const previousAgent = dialog.querySelector('select[name="agentId"]');
   const focused = document.activeElement;
   const scroll = dialog.scrollTop;
   dialog.innerHTML = taskDetail(task);
@@ -492,6 +493,11 @@ function renderDetail(task) {
       updated.focus({ preventScroll: true });
       updated.setSelectionRange(previous.selectionStart, previous.selectionEnd);
     }
+  }
+  const updatedAgent = dialog.querySelector('select[name="agentId"]');
+  if (previousAgent && updatedAgent
+    && Array.from(updatedAgent.options).some(option => option.value === previousAgent.value)) {
+    updatedAgent.value = previousAgent.value;
   }
   dialog.scrollTop = scroll;
 }
