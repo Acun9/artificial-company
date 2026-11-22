@@ -10,6 +10,7 @@ const baseURL = process.env.AC_TEST_URL || 'http://127.0.0.1:18081';
 const screenshotDir = fileURLToPath(new URL('../.local/visual/', import.meta.url));
 const ownerName = 'Alex Morgan';
 const employeeName = 'İpek Yılmaz';
+const projectName = 'Welcome Guide';
 const title = 'Prepare the welcome message';
 const description = 'Prepare the message and share the link.';
 const initialEvidence = 'The first draft is ready.';
@@ -27,8 +28,54 @@ function taskButton(page) {
   return page.getByRole('button', { name: new RegExp(title) });
 }
 
+function employeeDesk(page, name = employeeName) {
+  return page.locator('.office-panel').getByRole('button', { name: new RegExp(name), includeHidden: true });
+}
+
+async function projectColorPixels(page) {
+  const color = await page.locator('.project-tag .icon').evaluate(icon =>
+    getComputedStyle(icon).color.match(/\d+/g).map(Number));
+  return page.locator('.office-panel').getByRole('img').evaluate((canvas, [red, green, blue]) => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let matches = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === red && data[i + 1] === green && data[i + 2] === blue) matches++;
+    }
+    return matches;
+  }, color);
+}
+
+async function assignTask(owner, taskTitle, assignee) {
+  await owner.getByRole('main').getByRole('button', { name: 'Create task', exact: true }).click();
+  const dialog = owner.getByRole('dialog');
+  await fillFields(dialog, {
+    'Task title': taskTitle, Description: description, 'Due date': '2027-01-15',
+    'Starting points': '5', 'Scoring rationale': 'Draft plus review',
+  });
+  await dialog.getByRole('combobox', { name: 'Assignee', exact: true }).selectOption({ label: assignee });
+  await dialog.getByRole('button', { name: 'Create task', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await owner.locator('.task-list').getByText(taskTitle, { exact: true }).waitFor();
+}
+
+async function addEmployee(owner, name, username, password) {
+  await owner.getByRole('main').getByRole('button', { name: 'Add employee', exact: true }).click();
+  const dialog = owner.getByRole('dialog');
+  await fillFields(dialog, { 'Full name': name, Username: username, Password: password });
+  await dialog.getByRole('button', { name: 'Add employee', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+}
+
 async function expectStatus(page, status) {
   await page.getByRole('dialog').locator('.detail-meta').getByText(status, { exact: true }).waitFor();
+  const desk = employeeDesk(page);
+  const statusCode = {
+    Assigned: 'assigned', 'Atandı': 'assigned', 'In review': 'submitted', 'İncelemede': 'submitted',
+    'Changes requested': 'returned', 'Geri gönderildi': 'returned', Approved: 'approved', 'Onaylandı': 'approved',
+  }[status];
+  await desk.locator(`.desk-signal[data-status="${statusCode}"]`).waitFor();
+  assert.match(await desk.getAttribute('aria-label'), new RegExp(status));
+  assert.equal(await desk.locator('.desk-signal').count(), 1);
 }
 
 async function expectHistoryAfterReload(page, language) {
@@ -63,7 +110,7 @@ async function expectHistoryAfterReload(page, language) {
   assert.equal(await dialog.getByRole('link', { name: revisedEvidence }).getAttribute('href'), revisedEvidence);
 }
 
-test('the owner and employee complete and revisit a task in independent browser sessions', { timeout: 120_000 }, async t => {
+test('the owner and employee share the office layout and follow tasks at their desks', { timeout: 180_000 }, async t => {
   await mkdir(screenshotDir, { recursive: true });
   const browser = await chromium.launch({
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
@@ -108,7 +155,7 @@ test('the owner and employee complete and revisit a task in independent browser 
   await auth.getByLabel('Company name', { exact: true }).waitFor();
   await owner.screenshot({ path: join(screenshotDir, 'registration.png'), fullPage: true });
   await fillFields(auth, {
-    'Company name': 'Cedar Studio', 'Project name': 'Welcome Guide', 'Full name': ownerName,
+    'Company name': 'Cedar Studio', 'Project name': projectName, 'Full name': ownerName,
     Username: 'alex_' + suffix, Password: password,
   });
   await auth.getByRole('button', { name: 'Create company', exact: true }).click();
@@ -117,18 +164,21 @@ test('the owner and employee complete and revisit a task in independent browser 
   assert.equal(await office.getByRole('button').count(), 1);
   await office.getByRole('button', { name: ownerName + ' · Company owner', exact: true }).waitFor();
   await owner.screenshot({ path: join(screenshotDir, 'office-owner.png'), fullPage: true });
+  const ownerOnlyProjectPixels = await projectColorPixels(owner);
 
-  await owner.getByRole('main').getByRole('button', { name: 'Add employee', exact: true }).click();
+  await addEmployee(owner, employeeName, employeeUser, password);
   const ownerDialog = owner.getByRole('dialog');
-  await fillFields(ownerDialog, { 'Full name': employeeName, Username: employeeUser, Password: password });
-  await ownerDialog.getByRole('button', { name: 'Add employee', exact: true }).click();
   await office.getByText('2 desks', { exact: true }).waitFor();
   assert.equal(await office.getByRole('button').count(), 2);
   const canvas = office.getByRole('img', { name: /1 blue employee desk/ });
   assert.ok(await owner.evaluate(() => window.avatarDrawCalls > 0), 'WebGL must draw the 3D avatar geometry');
   await owner.getByRole('heading', { level: 1 }).hover();
   const resting = await canvas.evaluate(element => element.toDataURL());
-  await office.getByRole('button', { name: employeeName + ' · Employee', exact: true }).hover();
+  const ownerViewOfDesk = employeeDesk(owner);
+  assert.match(await ownerViewOfDesk.getAttribute('aria-label'), new RegExp(projectName));
+  assert.match(await ownerViewOfDesk.getAttribute('aria-label'), /No tasks yet/);
+  assert.ok(await projectColorPixels(owner) > ownerOnlyProjectPixels, 'The new employee desk shows the project color');
+  await ownerViewOfDesk.hover();
   // Hover changes the 3D avatar pose. A transparent or missing sprite leaves identical pixels.
   const attentive = await canvas.evaluate(element => element.toDataURL());
   assert.ok(resting !== attentive, 'The employee avatar must change pose when its desk is hovered');
@@ -153,19 +203,18 @@ test('the owner and employee complete and revisit a task in independent browser 
   const employeeOffice = employee.locator('.office-panel');
   await employeeOffice.getByText('2 masa', { exact: true }).waitFor();
   await employeeOffice.getByRole('img', { name: /1 mavi çalışan masası/ }).waitFor();
-  await employeeOffice.getByRole('button', { name: employeeName + ' · Çalışan', exact: true }).waitFor();
+  assert.match(await employeeDesk(employee).getAttribute('aria-label'), new RegExp(projectName));
   assert.equal(await employee.getByRole('main').getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
 
-  await owner.getByRole('main').getByRole('button', { name: 'Create task', exact: true }).click();
-  await fillFields(ownerDialog, { 'Task title': title, Description: description, 'Due date': '2027-01-15' });
-  await ownerDialog.getByRole('combobox', { name: 'Assignee', exact: true }).selectOption({ label: employeeName });
-  await ownerDialog.getByRole('button', { name: 'Create task', exact: true }).click();
+  await assignTask(owner, title, employeeName);
   await taskButton(owner).click();
   await expectStatus(owner, 'Assigned');
   await employee.bringToFront();
   await taskButton(employee).click();
   await expectStatus(employee, 'Atandı');
   const employeeDialog = employee.getByRole('dialog');
+  await employeeDialog.getByRole('heading', { name: 'Başlangıç puanı · 5' }).waitFor();
+  await employeeDialog.getByText('Draft plus review', { exact: true }).waitFor();
   await employeeDialog.getByText(description, { exact: true }).waitFor();
   await employeeDialog.getByLabel('Teslim kanıtı', { exact: true }).fill(initialEvidence);
   await employeeDialog.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
@@ -199,5 +248,157 @@ test('the owner and employee complete and revisit a task in independent browser 
     await expectHistoryAfterReload(page, locale);
   }
   await owner.screenshot({ path: join(screenshotDir, 'task-history.png'), fullPage: true });
+  await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
+
+  await owner.bringToFront();
+  const team = ['Sam', 'Casey', 'Morgan Lee', 'Jo', 'Riley'];
+  for (const [index, name] of team.entries()) {
+    await addEmployee(owner, name, 'employee' + index + '_' + suffix, password);
+    const employeeCount = index + 2;
+    await office.getByRole('img', { name: new RegExp(employeeCount + ' blue employee desks') }).waitFor();
+    await office.getByText((employeeCount + 1) + ' desks', { exact: true }).waitFor();
+  }
+
+  const layout = owner.getByRole('combobox', { name: 'Manager desks', exact: true });
+  assert.equal(await layout.inputValue(), '0');
+  for (const managerDesks of [0, 1, 2, 1, 0]) {
+    const total = 7 + managerDesks;
+    await owner.bringToFront();
+    await layout.selectOption(String(managerDesks));
+    await office.getByText(total + ' desks', { exact: true }).waitFor();
+    assert.equal(await office.getByRole('button').count(), total);
+    await employee.bringToFront();
+    await employeeOffice.getByText(total + ' masa', { exact: true }).waitFor();
+    assert.equal(await employeeOffice.getByRole('button').count(), total);
+    assert.equal(await employeeOffice.getByRole('button', { name: /Haftalık yönetici masası.*Boş/ }).count(), managerDesks);
+    assert.equal(await employeeOffice.getByRole('combobox', { name: 'Yönetici masaları', exact: true }).count(), 0);
+    if (managerDesks === 2) {
+      await employee.reload();
+      await employeeOffice.getByText('9 masa', { exact: true }).waitFor();
+      assert.equal(await employee.getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
+      await owner.bringToFront();
+      await owner.reload();
+      assert.equal(await layout.inputValue(), '2');
+      await owner.screenshot({ path: join(screenshotDir, 'office-full.png'), fullPage: true });
+    }
+  }
+
+  await employeeDesk(employee).focus();
+  await owner.bringToFront();
+  await assignTask(owner, 'Publish the guide', employeeName);
+  await assignTask(owner, 'Check the diagrams', team[0]);
+  await employeeDesk(owner, team[0]).locator('[data-status="assigned"]').waitFor();
+  await employee.bringToFront();
+  await employee.getByRole('button', { name: /Publish the guide/ }).waitFor();
+  const ownDesk = employeeDesk(employee);
+  assert.equal(await ownDesk.evaluate(desk => desk === document.activeElement), true);
+  const signals = ownDesk.locator('.desk-signal');
+  assert.deepEqual((await signals.evaluateAll(items => items.map(item => item.dataset.status))).sort(), ['approved', 'assigned']);
+  const accessibleStatuses = await ownDesk.getAttribute('aria-label');
+  assert.match(accessibleStatuses, /Onaylandı/);
+  assert.match(accessibleStatuses, /Atandı/);
+  const colleagueDesk = employeeDesk(employee, team[0]);
+  assert.equal(await colleagueDesk.locator('.desk-signal').count(), 0);
+  assert.match(await colleagueDesk.getAttribute('aria-label'), /Görev durumu gizli/);
+  assert.doesNotMatch(await colleagueDesk.getAttribute('aria-label'), /Atandı|Check the diagrams/);
+  assert.equal(await employee.getByRole('button', { name: /Check the diagrams/ }).count(), 0);
+
+  await employee.getByRole('button', { name: /Publish the guide/ }).click();
+  await employeeDialog.getByLabel('Hangi konuda yardıma ihtiyacınız var?').fill('Son metni gözden geçirebilir misiniz?');
+  await employeeDialog.getByRole('button', { name: 'Yardım iste', exact: true }).click();
+  await employee.getByRole('heading', { name: 'Yardımlaşma', exact: true }).waitFor();
+  await employee.getByText('Son metni gözden geçirebilir misiniz?', { exact: true }).waitFor();
+
+  const helper = await newSession('en-US');
+  await helper.getByRole('group').getByRole('button', { name: 'Sign in', exact: true }).click();
+  const helperLogin = helper.locator('form');
+  await fillFields(helperLogin, { Username: 'employee0_' + suffix, Password: password });
+  await helperLogin.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await helper.getByRole('button', { name: 'Help board', exact: true }).click();
+  await helper.getByRole('button', { name: 'Offer help', exact: true }).click();
+  const helperDialog = helper.getByRole('dialog');
+  await helperDialog.getByLabel('How can you help?').fill('I can proofread the guide.');
+  await helperDialog.getByRole('button', { name: 'Offer help', exact: true }).click();
+  await helper.getByText('I can proofread the guide.', { exact: true }).waitFor();
+  await employee.bringToFront();
+  await employee.getByRole('button', { name: 'Teklifi kabul et', exact: true }).click();
+  await employee.getByText('Kabul edildi', { exact: true }).waitFor();
+  await helper.bringToFront();
+  await helper.getByText('Accepted', { exact: true }).waitFor();
+
+  await employee.bringToFront();
+  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
+  await employeeOffice.getByRole('button', { name: /İpek Yılmaz.*Sam ile çalışıyor/ }).waitFor();
+  await employee.getByRole('button', { name: 'Görevler', exact: true }).click();
+  await employee.getByRole('button', { name: /Publish the guide/ }).click();
+  await employeeDialog.getByLabel('Teslim kanıtı', { exact: true }).fill('The guide is ready.');
+  await employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }).click();
+  await employeeDialog.getByText('İncelemede', { exact: true }).first().waitFor();
+  await owner.bringToFront();
+  await owner.getByRole('button', { name: /Publish the guide/ }).click();
+  await ownerDialog.getByLabel('Review notes', { exact: true }).fill('Publication ready.');
+  await ownerDialog.getByRole('button', { name: 'Approve', exact: true }).click();
+  await ownerDialog.getByText('Approved', { exact: true }).first().waitFor();
+  await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await owner.getByRole('button', { name: 'Help board', exact: true }).click();
+  await owner.getByRole('button', { name: 'Verify contribution', exact: true }).click();
+  await fillFields(ownerDialog, { 'Contribution points': '3', 'Contribution rationale': 'Found two typos.' });
+  await ownerDialog.getByRole('button', { name: 'Verify contribution', exact: true }).click();
+  await owner.getByText('Verified contribution · 3 points', { exact: true }).waitFor();
+  await owner.getByRole('button', { name: 'Performance', exact: true }).click();
+  await owner.getByText('Found two typos.', { exact: true }).waitFor();
+  await helper.bringToFront();
+  await helper.getByRole('button', { name: 'Performance', exact: true }).click();
+  await helper.getByText('Verified contribution · 3 points', { exact: true }).waitFor();
+  assert.equal(await helper.getByText('Found two typos.', { exact: true }).count(), 0);
+  assert.equal(await helper.getByText('Publish the guide', { exact: true }).count(), 0);
+  await employee.bringToFront();
+  await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
+  await employee.getByRole('button', { name: 'Performans', exact: true }).click();
+  const scoreReview = employee.getByRole('article').filter({
+    has: employee.getByRole('heading', { name: 'Publish the guide', exact: true }),
+  });
+  await scoreReview.getByRole('button', { name: 'Puan incelemesi iste', exact: true }).click();
+  await employeeDialog.getByLabel('Puan gerekçesi', { exact: true }).fill('Ek düzenleme gerekti.');
+  await employeeDialog.getByRole('button', { name: 'Puan incelemesi iste', exact: true }).click();
+  await scoreReview.getByText('Ek düzenleme gerekti.', { exact: true }).waitFor();
+  await owner.bringToFront();
+  const ownerReview = owner.getByRole('article').filter({
+    has: owner.getByRole('heading', { name: 'Publish the guide', exact: true }),
+  });
+  await ownerReview.getByRole('button', { name: 'Decide score review', exact: true }).click();
+  await fillFields(ownerDialog, { 'Corrected points': '6', 'Scoring rationale': 'Additional editing confirmed.' });
+  await ownerDialog.getByRole('button', { name: 'Decide score review', exact: true }).click();
+  await ownerReview.getByText('Additional editing confirmed.', { exact: true }).waitFor();
+  await employee.bringToFront();
+  await scoreReview.getByRole('button', { name: 'Karara itiraz et', exact: true }).click();
+  await employeeDialog.getByLabel('Puan gerekçesi', { exact: true }).fill('Son kontroller de hesaba katılsın.');
+  await employeeDialog.getByRole('button', { name: 'Karara itiraz et', exact: true }).click();
+  await scoreReview.getByText('Son kontroller de hesaba katılsın.', { exact: true }).waitFor();
+
+  await employee.getByRole('button', { name: 'Ajanlar', exact: true }).click();
+  await employee.getByRole('button', { name: 'Ajan talep et', exact: true }).click();
+  await employeeDialog.getByLabel('Ajan adı', { exact: true }).fill('Özet yardımcısı');
+  await employeeDialog.getByRole('button', { name: 'Ajan talep et', exact: true }).click();
+  await employee.getByText('Özet yardımcısı', { exact: true }).waitFor();
+  await employee.getByRole('listitem').filter({ hasText:'Özet yardımcısı' }).getByText(/Bekliyor/).waitFor();
+  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
+  await employeeOffice.getByText('7 masa', { exact: true }).waitFor();
+  assert.equal(await employeeOffice.getByRole('button', { name: /Özet yardımcısı/ }).count(), 0);
+  await owner.bringToFront();
+  await owner.getByRole('button', { name: 'Agents', exact: true }).click();
+  const permission = owner.getByRole('listitem').filter({ hasText:employeeName })
+    .getByRole('button', { name:'Can create agents', exact:true });
+  await permission.click();
+  await owner.locator('button[data-agent-permission][aria-pressed="true"]').waitFor();
+  const request = owner.getByRole('listitem').filter({ hasText:'Özet yardımcısı' });
+  await request.getByRole('button', { name:'Review request', exact:true }).click();
+  await ownerDialog.getByLabel('Review notes', { exact:true }).fill('Approve the local agent trial.');
+  await ownerDialog.getByRole('button', { name:'Approve', exact:true }).click();
+  await request.getByText('Approve the local agent trial.', { exact:false }).waitFor();
+  await employee.bringToFront();
+  await employeeOffice.getByText('8 masa', { exact:true }).waitFor();
+  await employeeOffice.getByRole('button', { name:'Özet yardımcısı · Ajan masası', exact:true }).waitFor();
   assert.deepEqual(errors, []);
 });

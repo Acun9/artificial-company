@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { officeDesks } from '../web/office-layout.mjs';
+import { deskTasks, helpVisits, officeDesks, projectColor } from '../web/office-layout.mjs';
 
 const owner = { id: 'owner', name: 'Ada', role: 'owner' };
 const team = 'ABCDEF'.split('').map(id => ({ id, name: id, role: 'employee' }));
@@ -33,4 +33,104 @@ test('each active row stays centered as employees join, with three in front firs
     }
   }
   assert.deepEqual(full.slice(0, 3).map(d => d.x), full.slice(3).map(d => d.x));
+  const [a, b, c] = full;
+  assert.equal(employees(4)[3].x, b.x);
+  assert.deepEqual(employees(5).slice(3).map(d => d.x), [(a.x + b.x) / 2, (b.x + c.x) / 2]);
+});
+
+test('zero, one and two vacant manager desks face the blue rows without displacing members', () => {
+  const members = [owner, ...team];
+  const occupied = officeDesks(members);
+  const center = occupied.find(desk => desk.member === team[1]).x;
+  for (const count of [0, 1, 2]) {
+    const desks = officeDesks(members, count);
+    assert.equal(desks.length, 7 + count);
+    assert.deepEqual(desks.filter(desk => desk.member), occupied);
+    const managers = desks.filter(desk => desk.kind === 'manager');
+    assert.equal(managers.length, count);
+    if (!count) continue;
+    assert.equal((managers[0].x + managers.at(-1).x) / 2, center);
+    assert.ok(managers.every(desk => !desk.member && desk.z > occupied[1].z));
+    if (count === 2) {
+      assert.ok(managers[1].x - managers[0].x >= 1.60, 'the desk surfaces must not overlap');
+      assert.equal(managers[0].z, managers[1].z);
+    }
+  }
+});
+
+test('a desk distinguishes an empty list of assignments from another employee’s private work', () => {
+  const [alice, bob] = team;
+  const tasks = [
+    { id: 1, assigneeId: alice.id, title: 'Draft', status: 'assigned' },
+    { id: 2, assigneeId: alice.id, title: 'Welcome', status: 'submitted' },
+  ];
+  assert.deepEqual(deskTasks(alice, owner, tasks), tasks);
+  assert.deepEqual(deskTasks(alice, alice, tasks), tasks);
+  assert.deepEqual(deskTasks(bob, owner, tasks), []);
+  assert.equal(deskTasks(alice, bob, tasks), null);
+  assert.deepEqual(deskTasks(alice, bob, tasks, true), [tasks[1]]);
+  assert.equal(deskTasks(alice, bob, tasks.slice(0, 1), true), null);
+  assert.equal(deskTasks(alice, undefined, tasks), null);
+});
+
+test('project accents are safe CSS colors and remain stable across sessions', () => {
+  assert.match(projectColor(1), /^#[0-9a-f]{6}$/i);
+  assert.equal(projectColor(12345), projectColor('12345'));
+  assert.notEqual(projectColor(1), projectColor(2));
+});
+
+test('helping employees visit an available requester until the help is closed', () => {
+  const [a, b, c] = team;
+  const requests = [
+    { requesterId:a.id, open:true, offers:[{ helperId:b.id, accepted:true }] },
+    { requesterId:b.id, open:true, offers:[{ helperId:c.id, accepted:true }] },
+  ];
+  const desks = officeDesks([owner, ...team]);
+  assert.deepEqual([...helpVisits(desks, requests)], [[b.id, a.id]]);
+  requests[0].open = false;
+  assert.deepEqual([...helpVisits(desks, requests)], [[c.id, b.id]]);
+  requests[1].offers[0].accepted = false;
+  assert.equal(helpVisits(desks, requests).size, 0);
+});
+
+test('agent desks fill five spaces along the wall and recenter the second row as agents arrive', () => {
+  const agents = Array.from({ length: 10 }, (_, index) => ({ id:index + 1, name:'Agent ' + (index + 1) }));
+  const members = [owner, ...team];
+  const initial = officeDesks(members, 2);
+  const agentDesks = count => officeDesks(members, 2, agents.slice(0, count)).filter(desk => desk.kind === 'agent');
+  const full = agentDesks(10);
+  assert.equal(full.length, 10);
+  assert.equal(officeDesks(members, 2, agents).length, 19);
+  assert.deepEqual(officeDesks(members, 2, agents).slice(0, 9), initial);
+  assert.deepEqual(full.map(desk => desk.agent), agents);
+  const front = full.slice(0, 5);
+  const back = full.slice(5);
+  assert.ok(front[0].x < back[0].x);
+  assert.equal(agentDesks(6)[5].z, front[2].z);
+  assert.deepEqual(agentDesks(7).slice(5).map(desk => desk.z), [
+    (front[1].z + front[2].z) / 2, (front[2].z + front[3].z) / 2,
+  ]);
+  assert.deepEqual(back.map(desk => desk.z), front.map(desk => desk.z));
+});
+
+test('each weekly manager keeps a reserved employee desk and returns to it when their term ends', () => {
+  const [a, b] = team;
+  const roles = [{ memberId:a.id, seat:1 }, { memberId:b.id, seat:2 }];
+  const desks = officeDesks([owner, ...team], 2, [], roles);
+  assert.deepEqual(desks.filter(desk => desk.kind === 'manager').map(desk => desk.member), [a, b]);
+  assert.equal(desks.find(desk => desk.kind === 'employee' && desk.member === a).away, true);
+  const ended = officeDesks([owner, ...team], 2, [], roles.slice(1));
+  assert.equal(ended.find(desk => desk.kind === 'employee' && desk.member === a).away, undefined);
+  assert.equal(ended.find(desk => desk.kind === 'employee' && desk.member === b).away, true);
+  assert.deepEqual(ended.find(desk => desk.kind === 'owner'), desks.find(desk => desk.kind === 'owner'));
+  assert.deepEqual(ended.filter(desk => desk.kind === 'manager').map(desk => desk.member), [undefined, b]);
+});
+
+test('a new weekly ranking moves blue desks while the company owner stays in place', () => {
+  const [a, b, c] = team;
+  const members = [owner, a, b, c];
+  const former = officeDesks(members);
+  const moved = officeDesks(members, 0, [], [], [c.id, a.id, b.id]);
+  assert.deepEqual(moved.map(desk => desk.member), [owner, c, a, b]);
+  assert.deepEqual(moved[0], former[0]);
 });

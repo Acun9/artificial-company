@@ -46,6 +46,24 @@ class Accounts {
         return createAccount(companyId, scope.project().id(), "employee", input.name(), input.username(), input.password());
     }
 
+    @Transactional
+    public void updateLayout(long userId, LayoutUpdate input) {
+        var scope = access.forUser(userId);
+        scope.requireOwner();
+        db.update("UPDATE ac_company SET manager_desk_count = ? WHERE id = ?",
+                input.validatedCount(), scope.company().id());
+    }
+
+    void setCandidacy(long userId, ChangeCandidacy input) {
+        var scope = access.forUser(userId);
+        if (!access.candidacy(scope).available()) throw new ApiFailure(HttpStatus.FORBIDDEN, "weekly.candidacy");
+        if (input.optedIn() == null) throw ApiFailure.invalid("request.invalidInput");
+        db.update("""
+                UPDATE ac_member SET weekly_candidate = ?
+                WHERE id = ? AND company_id = ? AND project_id = ? AND role = 'employee'
+                """, input.optedIn(), userId, scope.company().id(), scope.project().id());
+    }
+
     private long createAccount(long company, long project, String role, String name, String username, String password) {
         return db.queryForObject("""
                 INSERT INTO ac_member (company_id, project_id, role, name, username, password_hash)

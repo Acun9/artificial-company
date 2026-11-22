@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 const base = process.env.AC_TEST_URL || 'http://127.0.0.1:18081';
@@ -33,6 +33,102 @@ test('API errors use English by default and Turkish when requested', async () =>
   }
 });
 
+test('manager desks are a shared company layout setting controlled by its owner', async () => {
+  const owner = browserSession(), employee = browserSession(), other = browserSession();
+  const path = '/office/layout';
+  const company = { company:'Elm Studio', project:'Office', name:'Ada', username:'layout_' + unique, password };
+  const login = { username:'layout_staff_' + unique, password };
+  await owner('POST', '/register', company);
+  await owner('POST', '/members', { name:'Can', ...login });
+  await employee('POST', '/login', login);
+  await other('POST', '/register', { ...company, username:'layout_other_' + unique });
+
+  const initial = await employee('GET', '/state');
+  assert.equal(initial.managerDeskCount, 0);
+  for (const managerDeskCount of [1, 2, 2]) {
+    await owner('POST', path, { managerDeskCount });
+    const updated = await employee('GET', '/state');
+    assert.equal(updated.managerDeskCount, managerDeskCount);
+    assert.deepEqual(updated.members, initial.members);
+    assert.deepEqual(updated.user, initial.user);
+  }
+  assert.equal((await other('GET', '/state')).managerDeskCount, 0);
+  await employee('POST', path, { managerDeskCount:0 }, 403);
+  await browserSession()('POST', path, { managerDeskCount:0 }, 401);
+  for (const managerDeskCount of [null, undefined, -1, 3, 1.5, '1']) {
+    await owner('POST', path, { managerDeskCount }, 400);
+  }
+  assert.equal((await owner('GET', '/state')).managerDeskCount, 2);
+  await owner('POST', path, { managerDeskCount:0 });
+  assert.equal((await employee('GET', '/state')).managerDeskCount, 0);
+});
+
+test('employees request, offer and accept help without changing the task score or access', async () => {
+  const owner = browserSession(), employee = browserSession(), helper = browserSession(), other = browserSession();
+  const company = { company:'Cedar Help', project:'Pilot', name:'Ada', username:'help_owner_' + unique, password };
+  const requester = { name:'Ece', username:'help_requester_' + unique, password };
+  const volunteer = { name:'Can', username:'help_volunteer_' + unique, password };
+  await owner('POST', '/register', company);
+  const { id: assigneeId } = await owner('POST', '/members', requester);
+  const { id: helperId } = await owner('POST', '/members', volunteer);
+  await employee('POST', '/login', { username:requester.username, password });
+  await helper('POST', '/login', { username:volunteer.username, password });
+  await other('POST', '/register', { ...company, username:'help_other_' + unique });
+  const { id: taskId } = await owner('POST', '/tasks', { title:'Private task', description:'Private details',
+    dueDate:'2027-01-15', assigneeId, initialPoints:5, scoreReason:'Private rationale' });
+  const taskPath = '/tasks/' + taskId;
+  const request = { taskId, summary:'Can someone check the wording?' };
+  const offer = { note:'I can check it this afternoon.' };
+  const offersPath = '/help/' + taskId + '/offers';
+  const acceptPath = offersPath + '/' + helperId + '/accept';
+  const verifyPath = offersPath + '/' + helperId + '/verify';
+  const contribution = { points:3, reason:'Checked wording and corrected two errors.' };
+  const before = await employee('GET', taskPath);
+  await helper('POST', '/help', request, 409);
+  await employee('POST', '/help', request);
+  await employee('POST', '/help', request, 409);
+  assert.deepEqual((await other('GET', '/state')).helpRequests, []);
+  await other('POST', offersPath, offer, 409);
+  const helperState = await helper('GET', '/state');
+  assert.deepEqual(helperState.tasks, []);
+  assert.deepEqual(helperState.helpRequests, [{
+    taskId, requesterId:assigneeId, requester:requester.name, summary:request.summary, open:true, offers:[]
+  }]);
+  await employee('POST', offersPath, offer, 409);
+  await helper('POST', offersPath, offer);
+  await helper('POST', offersPath, offer, 409);
+  await helper('POST', acceptPath, {}, 409);
+  await employee('POST', acceptPath, {});
+  await employee('POST', acceptPath, {});
+  assert.deepEqual((await owner('GET', '/state')).helpRequests[0].offers,
+    [{ helperId, helper:volunteer.name, note:offer.note, accepted:true, contributionPoints:null }]);
+  await owner('POST', verifyPath, contribution, 409);
+  assert.deepEqual(await employee('GET', taskPath), before);
+  await employee('POST', taskPath + '/submit', { evidence:'Ready', version:before.version });
+  await owner('POST', taskPath + '/review', { decision:'approve', reason:'Reviewed', version:before.version + 1 });
+  assert.equal((await helper('GET', '/state')).helpRequests[0].open, false);
+  await employee('POST', acceptPath, {}, 409);
+  await helper('POST', verifyPath, contribution, 403);
+  await other('POST', verifyPath, contribution, 409);
+  const results = await Promise.all([
+    owner('POST', verifyPath, contribution, [200,409]),
+    owner('POST', verifyPath, contribution, [200,409]),
+  ]);
+  assert.equal(results.filter(result => !result.error).length, 1);
+  assert.equal((await helper('GET', '/state')).helpRequests[0].offers[0].contributionPoints, 3);
+  assert.equal((await employee('GET', taskPath)).initialScore.points, 5);
+  const redact = ({ taskTitle, reason, ...summary }) => ({ ...summary, taskTitle:null, reason:null });
+  const performance = [
+    { memberId:assigneeId, member:requester.name, category:'approved-task', points:5,
+      taskTitle:'Private task', reason:'Private rationale' },
+    { memberId:helperId, member:volunteer.name, category:'verified-contribution', points:3,
+      taskTitle:'Private task', reason:contribution.reason },
+  ];
+  assert.deepEqual((await owner('GET', '/state')).performance, performance);
+  assert.deepEqual((await helper('GET', '/state')).performance, performance.map(redact));
+  assert.deepEqual((await other('GET', '/state')).performance, []);
+});
+
 test('two sessions complete a return, resubmission and approval while other accounts stay isolated', async () => {
   const owner = browserSession(), employee = browserSession(), other = browserSession();
   const ownerName = 'Deniz', employeeName = 'İpek Yılmaz';
@@ -45,13 +141,20 @@ test('two sessions complete a return, resubmission and approval while other acco
   const empty = await owner('GET', '/state');
   assert.deepEqual(empty.members.map(m => m.role), ['owner']);
   const member = await owner('POST', '/members', newMember, [200,201]);
-  const job = await owner('POST', '/tasks', {
-    title:'Edit the welcome message', description:'Submit the link', assigneeId:member.id, dueDate:'2027-01-15'
-  }, [200,201]);
+  const taskFields = { title:'Edit the welcome message', description:'Submit the link',
+    assigneeId:member.id, dueDate:'2027-01-15' };
+  for (const initialPoints of [0, 1.5, '5', 2147483648]) {
+    await owner('POST', '/tasks', { ...taskFields, initialPoints, scoreReason:'Draft plus review' }, 400);
+  }
+  await owner('POST', '/tasks', { ...taskFields, initialPoints:5, scoreReason:'  ' }, 400);
+  const unscored = await owner('POST', '/tasks', taskFields);
+  assert.equal((await owner('GET', '/tasks/' + unscored.id)).initialScore, null);
+  const job = await owner('POST', '/tasks', { ...taskFields, initialPoints:5, scoreReason:'Draft plus review' }, [200,201]);
   const path = '/tasks/' + job.id;
   await employee('POST', '/login', { username:newMember.username,password });
   const first = await employee('GET', path);
   assert.equal(first.status, 'assigned');
+  assert.deepEqual(first.initialScore, { points:5, reason:'Draft plus review' });
   assert.equal(first.dueDate, '2027-01-15');
   assert.equal(first.history[0].actor, ownerName);
   const invalid = {evidence:'   ',version:first.version};
@@ -100,4 +203,136 @@ test('two sessions complete a return, resubmission and approval while other acco
   const fresh = browserSession();
   await fresh('POST', '/login', {username:newMember.username,password});
   assert.deepEqual((await fresh('GET', path)).history, result.history);
+});
+
+test('score decisions and appeals preserve private history and apply only one final correction', async () => {
+  const owner = browserSession(), employee = browserSession(), reviewer = browserSession(), colleague = browserSession();
+  const reviewerUsername = process.env.AC_TEST_APPEAL_REVIEWER;
+  const company = { company:'Cedar Reviews', project:'Pilot', name:'Ada', username:'score_owner_' + unique, password };
+  const requester = { name:'Ece', username:'score_employee_' + unique, password };
+  const peer = { name:'Can', username:'score_peer_' + unique, password };
+  const reviewerLogin = { name:'Deniz', username:reviewerUsername || 'score_reviewer_' + unique, password };
+  await owner('POST', '/register', company);
+  const { id: assigneeId } = await owner('POST', '/members', requester);
+  await owner('POST', '/members', reviewerLogin);
+  await owner('POST', '/members', peer);
+  await employee('POST', '/login', { username:requester.username, password });
+  await reviewer('POST', '/login', { username:reviewerLogin.username, password });
+  await colleague('POST', '/login', { username:peer.username, password });
+  const { id } = await owner('POST', '/tasks', { title:'Private milestone', dueDate:'2027-01-15', assigneeId,
+    initialPoints:5, scoreReason:'Initial scope' });
+  await employee('POST', '/tasks/' + id + '/submit', { evidence:'Private evidence', version:0 });
+  await owner('POST', '/tasks/' + id + '/review', { decision:'approve', reason:'Reviewed', version:1 });
+  const path = '/score-reviews/' + id + '/';
+  assert.equal((await employee('GET', '/state')).scoreReviews[0].nextAction, 'request');
+  await colleague('POST', path + 'request', { reason:'Someone else’s task' }, 409);
+  await employee('POST', path + 'request', { reason:'Scope increased' });
+  assert.deepEqual((await reviewer('GET', '/state')).scoreReviews, []);
+  await owner('POST', path + 'decide', { reason:'Partly accepted', points:6 });
+  await employee('POST', path + 'appeal', { reason:'Consider the additional checks' });
+  const correction = { reason:'Additional checks verified', points:8 };
+  await owner('POST', path + 'resolve', correction, 409);
+  await employee('POST', path + 'resolve', correction, 409);
+  await colleague('POST', path + 'resolve', correction, 409);
+  assert.deepEqual((await colleague('GET', '/state')).scoreReviews, []);
+  if (reviewerUsername) {
+    assert.equal((await reviewer('GET', '/state')).scoreReviews[0].nextAction, 'resolve');
+    assert.deepEqual((await reviewer('GET', '/state')).tasks, []);
+    await reviewer('POST', path + 'resolve', correction);
+    await reviewer('POST', path + 'resolve', correction, 409);
+  } else {
+    await reviewer('POST', path + 'resolve', correction, 409);
+    assert.deepEqual((await reviewer('GET', '/state')).scoreReviews, []);
+  }
+  const result = (await employee('GET', '/state')).scoreReviews[0];
+  assert.deepEqual(result.initialScore, { points:5, reason:'Initial scope' });
+  const events = result.history.map(({ reason, points }) => ({ reason, points }));
+  const expected = [
+    { reason:'Scope increased', points:null },
+    { reason:'Partly accepted', points:6 },
+    { reason:'Consider the additional checks', points:null },
+  ];
+  if (reviewerUsername) expected.push(correction);
+  assert.deepEqual(events, expected);
+  const [score] = (await colleague('GET', '/state')).performance;
+  assert.equal(score.points, reviewerUsername ? 8 : 6);
+  assert.equal(score.taskTitle, null);
+  assert.equal(score.reason, null);
+});
+
+test('a pending agent request is private to its requester and retries create no desks or duplicate requests', async () => {
+  const owner = browserSession(), employee = browserSession(), peer = browserSession();
+  const company = { company:'Agent Request Trial', project:'Pilot', name:'Owner', username:'agent_owner_' + unique, password };
+  const requester = { name:'Ece', username:'agent_employee_' + unique, password };
+  const colleague = { name:'Can', username:'agent_peer_' + unique, password };
+  await owner('POST', '/register', company);
+  const { id: requesterId } = await owner('POST', '/members', requester);
+  await owner('POST', '/members', colleague);
+  await employee('POST', '/login', { username:requester.username, password });
+  await peer('POST', '/login', { username:colleague.username, password });
+  await employee('POST', '/agent-requests', { name:'Reviewer' }, 400);
+  const request = { name:'Reviewer', clientKey:randomUUID() };
+  await peer('POST', '/agent-permissions/' + requesterId, { allowed:true }, 403);
+  const results = await Promise.all([
+    employee('POST', '/agent-requests', request),
+    employee('POST', '/agent-requests', request),
+  ]);
+  assert.equal(results[0].id, results[1].id);
+  await employee('POST', '/agent-requests', { ...request, name:'A different agent' }, 409);
+  const staffState = await employee('GET', '/state');
+  assert.deepEqual(staffState.agents, []);
+  assert.deepEqual(staffState.ownAgentRequests, [{
+    id:results[0].id, name:'Reviewer', status:'pending', requester:requester.name, parent:null, reviewer:null, reviewReason:null
+  }]);
+  assert.deepEqual((await peer('GET', '/state')).ownAgentRequests, []);
+  const { agentControls } = await owner('GET', '/state');
+  assert.equal(agentControls.reviewRequests, true);
+  assert.equal(agentControls.setPermissions, true);
+  assert.equal(agentControls.requests[0].id, results[0].id);
+});
+
+test('granted permissions allow direct creation but every parent agent needs a separate approval', async () => {
+  const owner = browserSession(), employee = browserSession(), other = browserSession();
+  const company = { company:'Agent Approval Trial', project:'Pilot', name:'Owner', username:'agent_admin_' + unique, password };
+  const requester = { name:'Ece', username:'agent_creator_' + unique, password };
+  await owner('POST', '/register', company);
+  const { id: employeeId } = await owner('POST', '/members', requester);
+  await employee('POST', '/login', { username:requester.username, password });
+  await other('POST', '/register', { ...company, username:'agent_other_' + unique });
+  const permission = '/agent-permissions/' + employeeId;
+  await employee('POST', permission, { allowed:true }, 403);
+  await other('POST', permission, { allowed:true }, 403);
+  const queued = await employee('POST', '/agent-requests', { name:'Before permission', clientKey:randomUUID() });
+  assert.equal((await owner('GET', '/state')).agents.length, 0);
+  await owner('POST', permission, { allowed:true });
+  const direct = { name:'Parent agent', clientKey:randomUUID() };
+  await employee('POST', '/agent-requests', direct);
+  await employee('POST', '/agent-requests', direct);
+  const [parent] = (await employee('GET', '/state')).agents;
+  assert.equal(parent.name, 'Parent agent');
+  const childPath = '/agents/' + parent.id + '/child-requests';
+  await other('POST', childPath, { name:'Wrong company', clientKey:randomUUID() }, 403);
+  const child = await employee('POST', childPath, { name:'Child agent', clientKey:randomUUID() });
+  assert.equal((await employee('GET', '/state')).agents.length, 1);
+  const review = '/agent-requests/' + child.id + '/review';
+  const approval = { decision:'approve', reason:'Local child workflow check' };
+  await employee('POST', review, approval, 403);
+  await other('POST', review, approval, 403);
+  await Promise.all([owner('POST', review, approval), owner('POST', review, approval)]);
+  assert.equal((await employee('GET', '/state')).agents.length, 2);
+  await owner('POST', '/agent-requests/' + queued.id + '/review', { decision:'reject', reason:'Duplicate work' });
+  await owner('POST', permission, { allowed:false });
+  const pending = await employee('POST', '/agent-requests', { name:'After revocation', clientKey:randomUUID() });
+  const staff = await employee('GET', '/state');
+  assert.equal(staff.agents.length, 2);
+  assert.equal(staff.ownAgentRequests.find(item => item.id === pending.id).status, 'pending');
+  assert.equal(staff.ownAgentRequests.find(item => item.id === queued.id).status, 'rejected');
+  const completed = staff.ownAgentRequests.find(item => item.id === child.id);
+  assert.equal(completed.parent, parent.name);
+  assert.equal(completed.reviewer, company.name);
+  const directOwnerRequests = Array.from({ length:9 }, (_, index) =>
+    owner('POST', '/agent-requests', { name:'Capacity agent ' + index, clientKey:randomUUID() }, [200,409]));
+  const capacity = await Promise.all(directOwnerRequests);
+  assert.equal(capacity.filter(result => !result.error).length, 8);
+  assert.equal((await owner('GET', '/state')).agents.length, 10);
 });

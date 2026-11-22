@@ -10,7 +10,7 @@ test('the Windows launcher keeps data outside the project directory', { skip: pr
   t.after(() => rmSync(fixture, { recursive: true, force: true }));
   const project = join(fixture, 'Office Project');
   mkdirSync(join(project, 'scripts'), { recursive: true });
-  for (const file of ['start-local.ps1', 'check-data-root.mjs']) {
+  for (const file of ['start-local.ps1', 'check-data-root.mjs', 'postgres-local.ps1']) {
     copyFileSync(new URL('../scripts/' + file, import.meta.url), join(project, 'scripts', file));
   }
   const alias = join(fixture, 'alias');

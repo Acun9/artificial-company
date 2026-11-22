@@ -1,14 +1,70 @@
-export function officeDesks(members) {
+const projectColors = ['#397969', '#a05247', '#775399', '#a46624', '#376b90', '#8d5271'];
+
+export function projectColor(id) {
+  const value = Number(id);
+  const index = Number.isInteger(value) ? Math.abs(value) % projectColors.length : 0;
+  return projectColors[index];
+}
+
+export function deskTasks(member, user, tasks, weeklyReviewer = false) {
+  if (!user) return null;
+  const ownOrOwner = user.role === 'owner' || user.id === member.id;
+  if (!ownOrOwner && !weeklyReviewer) return null;
+  const visible = tasks.filter(task => task.assigneeId === member.id && (ownOrOwner || task.status === 'submitted'));
+  return ownOrOwner || visible.length ? visible : null;
+}
+
+export function helpVisits(desks, requests) {
+  const employees = new Map(desks.filter(desk => desk.kind === 'employee' && !desk.away).map(desk => [desk.member.id, desk]));
+  const visits = new Map();
+  const hosts = new Set();
+  for (const request of requests) {
+    if (!request.open || !employees.has(request.requesterId) || visits.has(request.requesterId)) continue;
+    const helper = request.offers.find(offer => offer.accepted && offer.helperId !== request.requesterId
+      && employees.has(offer.helperId) && !visits.has(offer.helperId) && !hosts.has(offer.helperId));
+    if (!helper || hosts.has(request.requesterId)) continue;
+    visits.set(helper.helperId, request.requesterId);
+    hosts.add(request.requesterId);
+  }
+  return visits;
+}
+
+export function officeDesks(members, managerDeskCount = 0, agents = [], weeklyRoles = [], weeklyRanking = []) {
   const desks = [];
   const owner = members.find(member => member.role === 'owner');
-  if (owner) desks.push({ member: owner, x: 9.2, z: 5.4 });
+  if (owner) desks.push({ kind: 'owner', member: owner, x: 9.2, z: 5.4 });
 
   const team = members.filter(member => member.role === 'employee').slice(0, 6);
+  const ranked = new Map(weeklyRanking.map((id, index) => [id, index]));
+  team.sort((left, right) => (ranked.get(left.id) ?? ranked.size) - (ranked.get(right.id) ?? ranked.size));
+  const count = Math.max(0, Math.min(2, Math.trunc(managerDeskCount)));
+  const occupants = new Map();
+  for (const role of weeklyRoles) {
+    if (role.seat < 1 || role.seat > count || occupants.has(role.seat)) continue;
+    const member = team.find(employee => employee.id === role.memberId);
+    if (member && !Array.from(occupants.values()).includes(member)) occupants.set(role.seat, member);
+  }
   for (let start = 0; start < team.length; start += 3) {
     const row = team.slice(start, start + 3);
     row.forEach((member, index) => {
       const x = 4 + (index - (row.length - 1) / 2) * 1.85;
-      desks.push({ member, x, z: start === 0 ? 5.45 : 3.15 });
+      const employee = { kind: 'employee', member, x, z: start === 0 ? 3.95 : 1.95 };
+      if (Array.from(occupants.values()).includes(member)) employee.away = true;
+      desks.push(employee);
+    });
+  }
+  for (let i = 0; i < count; i++) {
+    const x = 4 + (i - (count - 1) / 2) * 1.85;
+    const desk = { kind: 'manager', number: i + 1, x, z: 5.39 };
+    if (occupants.has(desk.number)) desk.member = occupants.get(desk.number);
+    desks.push(desk);
+  }
+  const seatedAgents = agents.slice(0, 10);
+  for (let start = 0; start < seatedAgents.length; start += 5) {
+    const row = seatedAgents.slice(start, start + 5);
+    row.forEach((agent, index) => {
+      const z = 3.25 + (index - (row.length - 1) / 2) * 1.125;
+      desks.push({ kind: 'agent', agent, x: start === 0 ? .32 : .98, z, facesAisle: start === 0 });
     });
   }
   return desks;

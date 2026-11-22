@@ -4,10 +4,6 @@ web/dist/
 target/
 *.log
 
-# Owner's private planning notes and reference artwork
-/PROJE_KARARLARI.md
-/docs/referanslar/minyatur-ofis-ve-avatarlar.png
-
 # Local environment settings and PostgreSQL credentials
 .env
 .env.*

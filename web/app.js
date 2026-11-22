@@ -1,5 +1,6 @@
 import './app.css';
 import { mountOffice } from './office.js';
+import { officeDesks, projectColor } from './office-layout.mjs';
 import { language, roleName, selectLanguage, t } from './language.js';
 
 const root = document.querySelector('#app');
@@ -21,6 +22,9 @@ const paths = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   layers: '<path d="m2 8 10-5 10 5-10 5zM3 12l9 5 9-5m-18 4 9 5 9-5"/>',
+  help: '<path d="M20 11a8 8 0 0 1-8 8H4l2-4a8 8 0 1 1 14-4Z"/><path d="M9 11h6m-3-3v6"/>',
+  performance: '<path d="M4 19h16M7 16v-4m5 4V8m5 8V4"/>',
+  agents: '<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 7V4m-4 9h1m6 0h1m-6 3h4"/>',
 };
 
 let state = null;
@@ -86,9 +90,9 @@ function releaseScene() {
   releaseOffice = undefined;
 }
 
-function startScene(members) {
+function startScene(members, office) {
   const stage = root.querySelector('.office-canvas');
-  if (stage) releaseOffice = mountOffice(stage, members);
+  if (stage) releaseOffice = mountOffice(stage, members, office);
 }
 
 function renderAuth() {
@@ -123,7 +127,13 @@ function renderAuth() {
 }
 
 function memberRow(member) {
-  return `<li class="person-row">${avatar(member)}<div class="person-info"><strong>${html(member.name)}</strong><small>${roleName(member)}</small></div>${member.id === state.user.id ? `<span class="you-tag">${t.you}</span>` : ''}</li>`;
+  const weeklyRole = state.weeklyRoles.find(role => role.memberId === member.id);
+  const reason = weeklyRole?.earnedPoints == null ? weeklyRole?.reason
+    : t.weeklySelectionReason(weeklyRole.earnedPoints, weeklyRole.drawnByLot);
+  return `<li class="person-row">${avatar(member)}<div class="person-info"><strong>${html(member.name)}</strong>
+    <small>${weeklyRole ? t.weeklyEmployee : roleName(member)}</small>
+    ${reason ? `<small>${html(reason)}</small>` : ''}</div>
+    ${member.id === state.user.id ? `<span class="you-tag">${t.you}</span>` : ''}</li>`;
 }
 
 function panelTitle(symbol, title, count) {
@@ -132,8 +142,12 @@ function panelTitle(symbol, title, count) {
 
 function teamPanel() {
   const members = state.members;
+  const candidacy = state.weeklyCandidacy;
+  const participation = page === 'team' && candidacy.available ? `<footer class="team-participation">
+    <button class="btn secondary" type="button" data-action="weekly-candidacy"
+      aria-pressed="${candidacy.optedIn}">${t.weeklyCandidacy}</button></footer>` : '';
   return `<section class="panel team-panel"><header class="panel-heading">${panelTitle('team', t.projectTeam, members.length)}</header>
-    <ul class="team-list">${members.map(memberRow).join('')}</ul></section>`;
+    <ul class="team-list">${members.map(memberRow).join('')}</ul>${participation}</section>`;
 }
 
 function statusBadge(status) {
@@ -164,19 +178,132 @@ function taskPanel() {
 }
 
 function officePanel() {
-  const employees = state.members.filter(member => member.role === 'employee').length;
+  const { members, managerDeskCount, agents = [] } = state;
+  const hasEmployees = members.some(member => member.role === 'employee');
+  const deskCount = officeDesks(members, managerDeskCount, agents).length;
+  const layoutControl = state.user.role === 'owner'
+    ? `<label class="layout-picker">${t.managerDesks}
+        <select data-manager-desks ${working ? 'disabled' : ''}>
+          ${[0, 1, 2].map(count => `<option value="${count}" ${count === managerDeskCount ? 'selected' : ''}>${count}</option>`).join('')}
+        </select></label>`
+    : `<span class="floor-tag">${t.oneFloor}</span>`;
+  const appearance = state.weeklyAppearance;
+  const appearanceControl = appearance.canPublish ? `<form class="appearance-form" data-form="weekly-appearance">
+    <label class="layout-picker">${t.weeklyAppearance}
+      <select name="preset" required>${Object.entries(t.appearancePresets).map(([preset, label]) =>
+        `<option value="${preset}" ${preset === (appearance.ownPreset || appearance.preset) ? 'selected' : ''}>${label}</option>`).join('')}
+      </select>
+    </label>${submit(t.publishAppearance, 'secondary')}</form>` : '';
   return `<section class="panel office-panel"><header class="panel-heading">${panelTitle('building', t.headquarters)}
-    <span class="floor-tag">${t.oneFloor}</span></header>
-    <div class="office-stage"><div class="office-canvas"></div></div>
-    <footer class="office-footer"><span class="legend owner">${t.owner}</span>${employees ? `<span class="legend employee">${t.employee}</span>` : ''}
-    <span class="desk-count">${t.deskCount(1 + Math.min(employees, 6))}</span></footer></section>`;
+    ${layoutControl}${appearanceControl}</header>
+    <div class="office-stage" data-office-preset="${html(appearance.preset)}"><div class="office-canvas"></div></div>
+    <footer class="office-footer"><span class="legend owner">${t.owner}</span>${hasEmployees ? `<span class="legend employee">${t.employee}</span>` : ''}
+    ${managerDeskCount ? `<span class="legend manager">${t.managerDesks}</span>` : ''}
+    ${agents.length ? `<span class="legend agent">${t.agentDesk}</span>` : ''}
+    <span class="desk-count">${t.deskCount(deskCount)}</span></footer></section>`;
 }
 
 function actions() {
-  if (state.user.role !== 'owner') return '';
+  if (page === 'agents') return state.user.role === 'employee' || state.agentControls.reviewRequests
+    ? `<div class="actions">${button('request-agent', t.requestAgent, 'plus', 'primary')}</div>` : '';
+  if (state.user.role !== 'owner' || ['help', 'performance'].includes(page)) return '';
   const memberBtn = button('member', t.addEmployee, 'member', page === 'team' ? 'primary' : 'secondary');
   const taskBtn = button('task', t.createTask, 'plus', 'primary');
   return `<div class="actions">${page !== 'tasks' ? memberBtn : ''}${page !== 'team' ? taskBtn : ''}</div>`;
+}
+
+function helpPanel() {
+  const { helpRequests, user } = state;
+  const cards = helpRequests.map(request => {
+    const canAccept = request.open && request.requesterId === user.id;
+    const canOffer = request.open && user.role === 'employee' && request.requesterId !== user.id
+      && !request.offers.some(offer => offer.helperId === user.id);
+    const offers = request.offers.map(offer => `<li>
+      <strong>${html(offer.helper)}</strong><p class="task-description">${html(offer.note)}</p>
+      ${offer.contributionPoints != null ? `<span class="muted">${t.verifiedPoints(offer.contributionPoints)}</span>`
+        : offer.accepted ? `<span class="muted">${t.helpAccepted}</span>` : ''}
+      ${!offer.accepted && canAccept ? `<button class="btn secondary" type="button" data-action="accept-help"
+          data-request-id="${request.taskId}" data-helper-id="${offer.helperId}">${t.acceptHelp}</button>` : ''}
+      ${offer.accepted && !request.open && offer.contributionPoints == null && user.role === 'owner'
+        ? `<button class="btn secondary" type="button" data-action="verify-help"
+           data-request-id="${request.taskId}" data-helper-id="${offer.helperId}">${t.verifyHelp}</button>` : ''}
+    </li>`).join('');
+    return `<article class="panel help-card"><header><h2>${html(request.requester)}</h2>
+      <span class="muted">${request.open ? t.helpOpen : t.helpClosed}</span></header>
+      <p class="task-description">${html(request.summary)}</p>
+      ${offers ? `<ul class="help-offers">${offers}</ul>` : ''}
+      ${canOffer ? `<button class="btn secondary" type="button" data-help="${request.taskId}">${t.offerHelp}</button>` : ''}
+      </article>`;
+  });
+  return cards.length ? `<div class="help-list">${cards.join('')}</div>` : `<p class="muted">${t.noHelp}</p>`;
+}
+
+function performancePanel() {
+  const members = new Map();
+  for (const entry of state.performance) {
+    if (!members.has(entry.memberId)) members.set(entry.memberId, { name: entry.member, points: 0, entries: [] });
+    const member = members.get(entry.memberId);
+    member.points += entry.points;
+    member.entries.push(entry);
+  }
+  const cards = Array.from(members.values(), member => {
+    const entries = member.entries.map(entry => `<li>
+      <strong>${html(t.performanceCategories[entry.category])} · ${t.pointsLabel(entry.points)}</strong>
+      ${entry.taskTitle ? `<span>${html(entry.taskTitle)}</span>` : ''}
+      ${entry.reason ? `<p class="task-description">${html(entry.reason)}</p>` : ''}
+      </li>`).join('');
+    return `<article class="panel help-card"><header><h2>${html(member.name)}</h2>
+      <strong>${t.pointsLabel(member.points)}</strong></header><ul class="help-offers">${entries}</ul></article>`;
+  });
+  const scores = cards.length ? `<div class="help-list">${cards.join('')}</div>` : `<p class="muted">${t.noPerformance}</p>`;
+  const reviews = state.scoreReviews.filter(review => review.nextAction || review.history.length);
+  if (!reviews.length) return scores;
+  return `${scores}<section class="score-reviews"><h2>${t.scoreReviews}</h2><div class="help-list">
+    ${reviews.map(review => {
+      const events = review.history.map(event => `<li>
+        <strong>${t.scorePhases[event.phase]} · ${html(event.actor)}${event.points == null ? '' : ' · ' + t.pointsLabel(event.points)}</strong>
+        <p class="task-description">${html(event.reason)}</p>
+        </li>`).join('');
+      return `<article class="panel help-card"><header><h3>${html(review.taskTitle)}</h3>
+        <span>${t.initialPoints} · ${t.pointsLabel(review.initialScore.points)}</span></header>
+        <p class="task-description">${html(review.initialScore.reason)}</p>
+        ${events ? `<ol class="help-offers">${events}</ol>` : ''}
+        ${review.nextAction ? `<button class="btn secondary" type="button" data-score="${review.taskId}">
+          ${t.scoreActions[review.nextAction]}</button>` : ''}
+        </article>`;
+    }).join('')}</div></section>`;
+}
+
+function agentsPanel() {
+  const { agents, ownAgentRequests, agentControls } = state;
+  const allRequests = agentControls.reviewRequests ? agentControls.requests : ownAgentRequests;
+  const requests = allRequests.map(request => `<li class="person-row agent-row"><div class="person-info">
+    <strong>${html(request.name)}</strong><small>${html(request.parent || request.requester)} ·
+    ${t.agentRequestStatus[request.status]}</small>
+    ${request.reviewer ? `<small>${html(request.reviewer)} · ${html(request.reviewReason)}</small>` : ''}</div>
+    ${agentControls.reviewRequests && request.status === 'pending' ? `<button type="button" class="btn secondary"
+      data-agent-review="${request.id}">${t.reviewAgentRequest}</button>` : ''}</li>`).join('');
+  const canRequest = state.user.role === 'employee' || agentControls.reviewRequests;
+  const desks = agents.map(agent => `<li class="person-row agent-row"><strong>${html(agent.name)}</strong>
+    ${canRequest && agent.assignedToYou ? `<button class="btn secondary" type="button" data-agent-parent="${agent.id}"
+        aria-label="${t.requestChild} · ${html(agent.name)}">${t.requestChild}</button>` : ''}</li>`).join('');
+  const permissions = agentControls.setPermissions ? state.members
+    .filter(member => member.role === 'employee' && member.id !== state.user.id).map(member => {
+    const allowed = agentControls.allowedEmployees.includes(member.id);
+    return `<li class="person-row agent-row"><strong>${html(member.name)}</strong><button type="button" class="btn secondary"
+      data-agent-permission="${member.id}" data-allowed="${String(!allowed)}" aria-pressed="${allowed}">
+      ${t.agentPermission}</button></li>`;
+  }).join('') : '';
+  const sections = [
+    desks ? `<section class="panel"><header class="panel-heading">${panelTitle('agents', t.pages.agents, agents.length)}</header>
+      <ul class="team-list">${desks}</ul></section>` : '',
+    requests ? `<section class="panel"><header class="panel-heading">${panelTitle('agents',
+      agentControls.reviewRequests ? t.allAgentRequests : t.agentRequests, allRequests.length)}</header>
+      <ul class="team-list">${requests}</ul></section>` : '',
+    permissions ? `<section class="panel"><header class="panel-heading">${panelTitle('team', t.agentPermissions)}</header>
+      <ul class="team-list">${permissions}</ul></section>` : '',
+  ].join('');
+  return sections ? `<div class="help-list">${sections}</div>` : `<p class="muted">${t.noAgents}</p>`;
 }
 
 function renderWorkspace() {
@@ -187,6 +314,9 @@ function renderWorkspace() {
     office: t.officeIntro,
     tasks: user.role === 'owner' ? t.ownerTasksIntro : t.employeeTasksIntro,
     team: t.teamIntro,
+    help: t.helpIntro,
+    performance: t.performanceIntro,
+    agents: t.agentsIntro,
   };
   document.title = `${pages[page]} · ${state.company.name} · Artificial Company`;
   root.innerHTML = `<div class="app-shell">
@@ -198,11 +328,13 @@ function renderWorkspace() {
         <button type="button" data-action="logout" class="icon-button" title="${t.signOut}" aria-label="${t.signOut}">${icon('logout')}</button></div>
     </aside>
     <main class="workspace"><header class="topbar"><div class="breadcrumb"><span>${t.workspace}</span>${icon('chevron')}<strong>${pages[page]}</strong></div>
-      <span class="project-tag">${icon('folder')} ${html(state.project.name)}</span>${languagePicker()}</header>
+      <span class="project-tag" style="--project-color:${projectColor(state.project.id)}">${icon('folder')} ${html(state.project.name)}</span>${languagePicker()}</header>
       <div class="page-body"><header class="page-heading"><div><p class="eyebrow">${html(state.company.name)}</p><h1>${pages[page]}</h1><p class="muted">${subtitle[page]}</p></div>${actions()}</header>
-      ${page === 'office' ? `<div class="dashboard-grid">${officePanel()}${teamPanel()}</div>${taskPanel()}` : page === 'team' ? teamPanel() : taskPanel()}
+      ${page === 'office' ? `<div class="dashboard-grid">${officePanel()}${teamPanel()}</div>${taskPanel()}`
+        : page === 'team' ? teamPanel() : page === 'help' ? helpPanel()
+        : page === 'performance' ? performancePanel() : page === 'agents' ? agentsPanel() : taskPanel()}
       </div></main></div>`;
-  if (page === 'office') startScene(state.members);
+  if (page === 'office') startScene(state.members, state);
 }
 
 function dialogHeader(title, subtitle = '') {
@@ -235,6 +367,8 @@ function taskDialog() {
     <form class="modal-body form-stack" data-form="task">
       ${field('title', t.taskTitle, 'text', 'autocomplete="off"')}
       ${longField('description', t.description, t.describeTask, false)}
+      ${field('initialPoints', t.initialPoints, 'number', 'min="1" max="2147483647" step="1"')}
+      ${longField('scoreReason', t.scoreReason, '')}
       <div class="form-grid two"><label class="field"><span>${t.assignee}</span><select name="assigneeId" required>
         ${employees.map(member => `<option value="${html(member.id)}">${html(member.name)}</option>`).join('')}
       </select></label>${field('dueDate', t.dueDate, 'date')}</div>
@@ -264,7 +398,9 @@ function timeline(task) {
 function taskDetail(task) {
   const assignee = state.members.find(member => member.id === task.assigneeId);
   const canSubmit = state.user.role === 'employee' && task.assigneeId === state.user.id && ['assigned', 'returned'].includes(task.status);
-  const canReview = state.user.role === 'owner' && task.status === 'submitted';
+  const weeklyReviewer = state.weeklyRoles.some(role => role.memberId === state.user.id);
+  const canReview = task.status === 'submitted' && (state.user.role === 'owner'
+    || (weeklyReviewer && task.assigneeId !== state.user.id));
   let form = '';
   if (canSubmit) {
     form = `<form class="form-stack detail-action" data-form="submit" data-version="${task.version}">
@@ -275,38 +411,94 @@ function taskDetail(task) {
       ${longField('reason', t.reviewNotes, t.describeReview)}
       ${formMessage()}<div class="modal-footer">${submit(t.requestChanges, 'secondary', 'name="decision" value="return"')}${submit(t.approve, 'primary', 'name="decision" value="approve"')}</div></form>`;
   }
+  const canAsk = state.user.role === 'employee' && task.assigneeId === state.user.id && task.status !== 'approved'
+    && !state.helpRequests.some(request => request.taskId === task.id);
+  const helpForm = canAsk ? `<form class="form-stack detail-action" data-form="open-help">
+    ${longField('summary', t.helpSummary, t.helpShared)}${formMessage()}
+    <div class="modal-footer">${submit(t.askHelp)}</div></form>` : '';
+  const ownAgents = state.agents.filter(agent => agent.assignedToYou);
+  const canDraft = ownAgents.length && task.history.some(event => event.status === 'submitted');
+  const draftForm = canDraft ? `<form class="form-stack detail-action" data-form="agent-draft">
+    <label class="field"><span>${t.draftAgent}</span><select name="agentId" required>
+      ${ownAgents.map(agent => `<option value="${agent.id}">${html(agent.name)}</option>`).join('')}
+    </select></label>
+    ${formMessage()}<div class="modal-footer">${submit(t.createAgentDraft)}</div></form>` : '';
+  const draft = task.agentDraft;
   return `${dialogHeader(task.title, state.project.name)}<div class="modal-body task-detail">
     <div class="detail-meta">${statusBadge(task.status)}<span>${icon('team')} ${html(assignee?.name)}</span><span>${icon('clock')} ${html(dueText(task.dueDate))}</span></div>
     ${task.description ? `<section class="detail-section"><h3>${t.description}</h3><p class="task-description">${html(task.description)}</p></section>` : ''}
-    ${timeline(task)}${form}</div>`;
+    ${task.initialScore ? `<section class="detail-section"><h3>${t.initialPoints} · ${html(task.initialScore.points)}</h3>
+      <p class="task-description">${html(task.initialScore.reason)}</p></section>` : ''}
+    ${draft ? `<section class="detail-section"><h3>${t.agentDraft}</h3><p>${html(draft.agent)} ·
+      ${draft.taskVersion === task.version ? t.evidenceExcerpt : t.olderEvidenceExcerpt}</p>
+      <p class="task-description">${html(draft.evidenceExcerpt)}</p></section>` : ''}
+    ${timeline(task)}${form}${helpForm}${draftForm}</div>`;
+}
+
+function helpDialog() {
+  if (activeDialog.kind === 'verify-help') {
+    return `${dialogHeader(t.verifyHelp)}<form class="modal-body form-stack" data-form="verify-help">
+      ${field('points', t.contributionPoints, 'number', 'min="1" max="2147483647" step="1"')}
+      ${longField('reason', t.contributionReason, '')}${formMessage()}${formFooter(t.verifyHelp)}</form>`;
+  }
+  return `${dialogHeader(t.offerHelp)}<form class="modal-body form-stack" data-form="offer-help">
+    ${longField('note', t.helpOffer, t.helpShared)}${formMessage()}${formFooter(t.offerHelp)}</form>`;
+}
+
+function scoreDialog(details) {
+  const changesPoints = ['decide', 'resolve'].includes(details.action);
+  const label = t.scoreActions[details.action];
+  return `${dialogHeader(label, details.title)}<form class="modal-body form-stack" data-form="score-action">
+    ${changesPoints ? `<label class="field"><span>${t.correctedPoints}</span>
+      <input type="number" name="points" min="1" max="2147483647" step="1" placeholder="${t.keepScore}"></label>` : ''}
+    ${longField('reason', t.scoreReason, '')}${formMessage()}${formFooter(label)}</form>`;
+}
+
+function agentRequestDialog(details) {
+  const label = details.parentId ? t.requestChild : t.requestAgent;
+  return `${dialogHeader(label)}<form class="modal-body form-stack" data-form="request-agent">
+    ${field('name', t.agentName, 'text', 'maxlength="100"')}${formMessage()}${formFooter(label)}</form>`;
+}
+
+function agentReviewDialog(details) {
+  return `${dialogHeader(t.reviewAgentRequest, details.name)}
+    <form class="modal-body form-stack" data-form="review-agent">
+      ${longField('reason', t.reviewNotes, '')}${formMessage()}
+      <div class="modal-footer">${submit(t.rejectAgent, 'secondary', 'value="reject"')}
+        ${submit(t.approve, 'primary', 'value="approve"')}</div>
+    </form>`;
 }
 
 function renderDetail(task) {
-  const textarea = dialog.querySelector('textarea');
-  const draft = textarea?.value;
-  const hadFocus = document.activeElement === textarea;
-  const selectionStart = textarea?.selectionStart;
-  const selectionEnd = textarea?.selectionEnd;
+  const drafts = new Map(Array.from(dialog.querySelectorAll('textarea'), area => [area.name, area]));
+  const focused = document.activeElement;
   const scroll = dialog.scrollTop;
   dialog.innerHTML = taskDetail(task);
-  const updated = dialog.querySelector('textarea');
-  if (draft && updated?.name === textarea.name) {
-    updated.value = draft;
-    const message = dialog.querySelector('.form-message');
-    message.hidden = false;
-    message.dataset.messageKey = 'taskUpdated';
-    message.textContent = t.taskUpdated;
-  }
-  if (hadFocus && updated) {
-    updated.focus({ preventScroll: true });
-    updated.setSelectionRange(selectionStart, selectionEnd);
+  for (const updated of dialog.querySelectorAll('textarea')) {
+    const previous = drafts.get(updated.name);
+    if (!previous) continue;
+    if (previous.value) {
+      updated.value = previous.value;
+      const message = updated.form.querySelector('.form-message');
+      message.hidden = false;
+      message.dataset.messageKey = 'taskUpdated';
+      message.textContent = t.taskUpdated;
+    }
+    if (previous === focused) {
+      updated.focus({ preventScroll: true });
+      updated.setSelectionRange(previous.selectionStart, previous.selectionEnd);
+    }
   }
   dialog.scrollTop = scroll;
 }
 
 function renderDialog(details) {
   const task = details.kind === 'detail' ? state.tasks.find(item => item.id === details.id) : null;
-  dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog() : taskDetail(task);
+  dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog()
+    : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
+    : details.kind === 'score-action' ? scoreDialog(details)
+    : details.kind === 'request-agent' ? agentRequestDialog(details)
+    : details.kind === 'review-agent' ? agentReviewDialog(details) : taskDetail(task);
 }
 
 function openDialog(details, trigger) {
@@ -319,9 +511,10 @@ function openDialog(details, trigger) {
 
 function matchingButton(container, original) {
   if (!original?.dataset) return null;
-  for (const key of ['task', 'action', 'page', 'auth']) {
+  for (const key of ['task', 'action', 'page', 'auth', 'desk', 'help', 'score', 'agentParent', 'agentReview', 'agentPermission']) {
     if (original.dataset[key] === undefined) continue;
-    const buttons = container.querySelectorAll(`button[data-${key}]`);
+    const attribute = key.replace(/[A-Z]/g, char => '-' + char.toLowerCase());
+    const buttons = container.querySelectorAll(`button[data-${attribute}]`);
     return Array.from(buttons).find(button => button.dataset[key] === original.dataset[key]);
   }
   return null;
@@ -365,7 +558,9 @@ function applyState(next) {
     const current = next.tasks.find(item => item.id === activeDialog.id);
     const previousTask = previous?.tasks.find(item => item.id === activeDialog.id);
     if (!current) closeDialog();
-    else if (JSON.stringify(current) !== JSON.stringify(previousTask)) renderDetail(current);
+    else if (JSON.stringify(current) !== JSON.stringify(previousTask)
+      || next.helpRequests.some(request => request.taskId === current.id)
+        !== previous?.helpRequests.some(request => request.taskId === current.id)) renderDetail(current);
   } else if (activeDialog?.kind === 'task') {
     // The form stays mounted so a background refresh keeps unfinished fields.
     const select = dialog.querySelector('select[name="assigneeId"]');
@@ -455,7 +650,7 @@ async function mutate(path, body, completed, form) {
   ++requestNumber;
   const controls = [...(form || root).querySelectorAll('button[type="submit"], button[data-action="logout"]')];
   controls.forEach(control => { control.disabled = true; });
-  document.querySelectorAll('[data-language]').forEach(control => { control.disabled = true; });
+  document.querySelectorAll('[data-language], [data-manager-desks]').forEach(control => { control.disabled = true; });
   const output = form?.querySelector('.form-message');
   if (output) output.hidden = true;
   try {
@@ -472,7 +667,7 @@ async function mutate(path, body, completed, form) {
   } finally {
     working = false;
     controls.forEach(control => { control.disabled = false; });
-    document.querySelectorAll('[data-language]').forEach(control => { control.disabled = false; });
+    document.querySelectorAll('[data-language], [data-manager-desks]').forEach(control => { control.disabled = false; });
   }
 }
 
@@ -486,7 +681,8 @@ function showPage(id, trigger) {
 
 function changeLanguage(control) {
   const container = activeDialog ? dialog : root;
-  const previousForm = container.querySelector('form');
+  const previousForms = new Map(Array.from(container.querySelectorAll('form[data-form]'),
+    form => [form.dataset.form, form]));
   const scroll = dialog.scrollTop;
   selectLanguage(control.value);
   document.documentElement.lang = language;
@@ -496,8 +692,13 @@ function changeLanguage(control) {
   } else renderAuth();
   if (activeDialog) renderDialog(activeDialog);
 
-  const form = container.querySelector('form');
-  if (previousForm && form) {
+  for (const form of container.querySelectorAll('form[data-form]')) {
+    const previousForm = previousForms.get(form.dataset.form);
+    if (!previousForm) {
+      // An accepted action can still be waiting for refreshed task state.
+      if (activeDialog?.kind === 'detail') form.remove();
+      continue;
+    }
     // Keep the actual controls, including values, selection ranges and the browser's editing state.
     for (const replacement of form.querySelectorAll('input, textarea, select')) {
       const original = previousForm.elements.namedItem(replacement.name);
@@ -512,9 +713,6 @@ function changeLanguage(control) {
       setMessage(output, message.dataset.messageKey);
       output.hidden = false;
     }
-  } else if (!previousForm && activeDialog?.kind === 'detail') {
-    // A successful submission may still be waiting for a fresh task state.
-    form?.remove();
   }
   if (feedback.textContent) {
     setMessage(feedback, feedback.dataset.messageKey);
@@ -524,8 +722,19 @@ function changeLanguage(control) {
   if (activeDialog) dialog.scrollTop = scroll;
 }
 
-document.addEventListener('change', event => {
-  if (event.target.matches('[data-language]') && !working) changeLanguage(event.target);
+document.addEventListener('change', async event => {
+  const control = event.target;
+  if (working) return;
+  if (control.matches('[data-language]')) changeLanguage(control);
+  if (control.matches('[data-manager-desks]') && state?.user.role === 'owner') {
+    const hadFocus = control === document.activeElement;
+    await mutate('office/layout', { managerDeskCount: Number(control.value) }, sync);
+    const current = root.querySelector('[data-manager-desks]');
+    if (current) {
+      current.value = String(state.managerDeskCount);
+      if (hadFocus && document.activeElement === document.body) current.focus({ preventScroll: true });
+    }
+  }
 });
 
 // Native validation bubbles otherwise use the browser's own language.
@@ -555,12 +764,48 @@ document.addEventListener('click', event => {
   if (target.dataset.action === 'retry') { sync(); return; }
   if (!state) return;
   if (target.dataset.page) { showPage(target.dataset.page, target); return; }
+  if (target.dataset.agentParent) {
+    openDialog({ kind:'request-agent', clientKey:crypto.randomUUID(), parentId:Number(target.dataset.agentParent) }, target);
+    return;
+  }
+  if (target.dataset.agentReview) {
+    const request = state.agentControls.requests.find(item => String(item.id) === target.dataset.agentReview);
+    if (request?.status === 'pending') openDialog({ kind:'review-agent', id:request.id, name:request.name }, target);
+    return;
+  }
+  if (target.dataset.agentPermission) {
+    mutate(`agent-permissions/${target.dataset.agentPermission}`, { allowed:target.dataset.allowed === 'true' }, sync);
+    return;
+  }
+  if (target.dataset.score) {
+    const review = state.scoreReviews.find(item => String(item.taskId) === target.dataset.score);
+    if (review?.nextAction) openDialog({ kind: 'score-action', id: review.taskId, action: review.nextAction,
+      title: review.taskTitle }, target);
+    return;
+  }
+  if (target.dataset.help) {
+    openDialog({ kind: 'offer-help', id: Number(target.dataset.help) }, target);
+    return;
+  }
   if (target.dataset.task != null) {
     const task = state.tasks.find(item => String(item.id) === target.dataset.task);
     if (task) openDialog({ kind: 'detail', id: task.id }, target);
     return;
   }
   switch (target.dataset.action) {
+    case 'weekly-candidacy':
+      mutate('weekly-candidacy', { optedIn:!state.weeklyCandidacy.optedIn }, sync);
+      break;
+    case 'request-agent':
+      openDialog({ kind: 'request-agent', clientKey: crypto.randomUUID() }, target);
+      break;
+    case 'verify-help':
+      openDialog({ kind: 'verify-help', id: Number(target.dataset.requestId),
+        helperId: Number(target.dataset.helperId) }, target);
+      break;
+    case 'accept-help':
+      mutate(`help/${target.dataset.requestId}/offers/${target.dataset.helperId}/accept`, {}, sync);
+      break;
     case 'member':
       openDialog({ kind: 'member' }, target);
       break;
@@ -592,12 +837,65 @@ document.addEventListener('submit', event => {
     }, form);
     return;
   }
+  if (kind === 'weekly-appearance' && state?.weeklyAppearance.canPublish) {
+    mutate('weekly-appearance', { preset:data.preset }, sync, form);
+    return;
+  }
   if (!state || !activeDialog) return;
+  if (kind === 'review-agent') {
+    const decision = event.submitter?.value;
+    if (!['approve', 'reject'].includes(decision)) return;
+    mutate(`agent-requests/${activeDialog.id}/review`, { decision, reason:data.reason }, async () => {
+      closeDialog();
+      await sync();
+    }, form);
+    return;
+  }
+  if (kind === 'agent-draft') {
+    const path = `tasks/${activeDialog.id}/agent-draft`;
+    mutate(path, { agentId: Number(data.agentId) }, sync, form);
+    return;
+  }
+  if (kind === 'request-agent') {
+    const path = activeDialog.parentId ? `agents/${activeDialog.parentId}/child-requests` : 'agent-requests';
+    mutate(path, { name: data.name, clientKey: activeDialog.clientKey }, async () => {
+      closeDialog();
+      await sync();
+    }, form);
+    return;
+  }
+  if (kind === 'score-action') {
+    const path = `score-reviews/${activeDialog.id}/${activeDialog.action}`;
+    const points = data.points ? Number(data.points) : null;
+    mutate(path, { points, reason: data.reason }, async () => {
+      closeDialog();
+      await sync();
+    }, form);
+    return;
+  }
+  if (kind === 'verify-help') {
+    const path = `help/${activeDialog.id}/offers/${activeDialog.helperId}/verify`;
+    mutate(path, { points: Number(data.points), reason: data.reason }, async () => {
+      closeDialog();
+      await sync();
+    }, form);
+    return;
+  }
+  if (kind === 'open-help' || kind === 'offer-help') {
+    const taskId = activeDialog.id;
+    mutate(kind === 'open-help' ? 'help' : `help/${taskId}/offers`,
+      kind === 'open-help' ? { taskId, summary: data.summary } : { note: data.note }, async () => {
+        closeDialog();
+        if (await sync() && state) showPage('help');
+      }, form);
+    return;
+  }
   if (kind === 'member' || kind === 'task') {
     if (kind === 'task') {
       const member = state.members.find(candidate => String(candidate.id) === data.assigneeId && candidate.role === 'employee');
       if (!member) { reportError(form, { key: 'selectAssignee' }); return; }
       data.assigneeId = member.id;
+      data.initialPoints = Number(data.initialPoints);
     }
     const followWithTask = activeDialog.thenTask;
     const trigger = focusAfterDialog;

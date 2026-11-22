@@ -19,15 +19,29 @@ import tr.artificialcompany.OfficeAccess.Scope;
 class Tasks {
     private final JdbcTemplate db;
     private final OfficeAccess access;
+    private final HelpBoard help;
+    private final Performance performance;
+    private final ScoreReviews scoreReviews;
+    private final Agents agents;
+    private final WeeklySelection weeklySelection;
 
     // Used for both reading private task history and changing its state.
     private static final String VISIBLE = """
             t.company_id = ? AND t.project_id = ? AND (? OR t.assignee_id = ?)
             """;
+    private static final String QUERY_TASK_VISIBILITY = """
+            t.company_id = ? AND t.project_id = ? AND (? OR t.assignee_id = ? OR (? AND t.status = 'submitted'))
+            """;
 
-    Tasks(JdbcTemplate db, OfficeAccess access) {
+    Tasks(JdbcTemplate db, OfficeAccess access, HelpBoard help, Performance performance, ScoreReviews scoreReviews,
+          Agents agents, WeeklySelection weeklySelection) {
         this.db = db;
         this.access = access;
+        this.help = help;
+        this.performance = performance;
+        this.scoreReviews = scoreReviews;
+        this.agents = agents;
+        this.weeklySelection = weeklySelection;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -37,25 +51,39 @@ class Tasks {
                 SELECT id, name, role FROM ac_member WHERE company_id = ? AND project_id = ? ORDER BY id
                 """, (rs, row) -> new Member(rs.getLong("id"), rs.getString("name"), rs.getString("role")),
                 scope.company().id(), scope.project().id());
-        return new State(scope.user(), scope.company(), scope.project(), members, visibleTasks(scope, null));
+        List<WeeklyRole> weeklyRoles = access.weeklyRoles(scope);
+        boolean weeklyReviewer = weeklyRoles.stream().anyMatch(role -> role.memberId() == userId);
+        return new State(scope.user(), scope.company(), scope.project(), scope.managerDeskCount(),
+                members, visibleTasks(scope, null, weeklyReviewer), help.list(scope), performance.list(scope),
+                scoreReviews.list(scope), agents.desks(scope), agents.ownRequests(scope), agents.controls(scope), weeklyRoles,
+                access.candidacy(scope), access.weeklyRanking(scope), weeklySelection.appearance(scope, weeklyRoles));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Task get(long userId, long taskId) {
-        return visibleTasks(access.forUser(userId), taskId).stream().findFirst().orElseThrow(ApiFailure::taskMissing);
+        Scope scope = access.forUser(userId);
+        return visibleTasks(scope, taskId, access.hasActiveWeeklyRole(scope)).stream().findFirst()
+                .orElseThrow(ApiFailure::taskMissing);
     }
 
-    private List<Task> visibleTasks(Scope scope, Long taskId) {
+    private List<Task> visibleTasks(Scope scope, Long taskId, boolean weeklyReviewer) {
         String sql = """
                 SELECT t.id, t.title, t.description, t.assignee_id, t.due_date, t.status, t.version,
+                       t.initial_points, t.score_reason, draft.agent, draft.task_version AS draft_version,
+                       draft.evidence_excerpt, draft.created_at AS draft_created_at,
                        e.status AS event_status, e.recorded_at, e.note, actor.name AS actor
                 FROM ac_task t
                 JOIN ac_event e ON e.task_id = t.id
                 JOIN ac_member actor ON actor.id = e.actor_id
+                LEFT JOIN LATERAL (
+                    SELECT a.name AS agent, d.task_version, d.evidence_excerpt, d.created_at
+                    FROM ac_agent_draft d JOIN ac_agent a ON a.id = d.agent_id
+                    WHERE d.task_id = t.id ORDER BY d.id DESC LIMIT 1
+                ) draft ON true
                 WHERE
-                """ + VISIBLE;
+                """ + QUERY_TASK_VISIBILITY;
         List<Object> params = new ArrayList<>(List.of(scope.company().id(), scope.project().id(),
-                scope.isOwner(), scope.user().id()));
+                scope.isOwner(), scope.user().id(), weeklyReviewer));
         if (taskId != null) {
             sql += " AND t.id = ?";
             params.add(taskId);
@@ -69,9 +97,14 @@ class Tasks {
         while (rs.next()) {
             long id = rs.getLong("id");
             if (current == null || current.id() != id) {
+                Integer points = rs.getObject("initial_points", Integer.class);
+                InitialScore score = points == null ? null : new InitialScore(points, rs.getString("score_reason"));
+                String agent = rs.getString("agent");
+                AgentDraft draft = agent == null ? null : new AgentDraft(agent, rs.getInt("draft_version"),
+                        rs.getString("evidence_excerpt"), rs.getTimestamp("draft_created_at").toInstant());
                 current = new Task(id, rs.getString("title"), rs.getString("description"), rs.getLong("assignee_id"),
                         rs.getObject("due_date", LocalDate.class), rs.getString("status"),
-                        rs.getInt("version"), new ArrayList<>());
+                        rs.getInt("version"), score, draft, new ArrayList<>());
                 tasks.add(current);
             }
             current.history().add(new Event(rs.getString("event_status"), rs.getString("actor"),
@@ -81,11 +114,32 @@ class Tasks {
     }
 
     @Transactional
+    public void draftSubmission(long userId, long taskId, NewAgentDraft input) {
+        Scope scope = access.forUser(userId);
+        Task task = visibleTasks(scope, taskId, false).stream().findFirst().orElseThrow(ApiFailure::taskMissing);
+        String evidence = task.history().stream().filter(event -> event.status().equals("submitted"))
+                .reduce((earlier, latest) -> latest).map(Event::note)
+                .orElseThrow(() -> ApiFailure.invalid("agent.noSubmission"));
+        agents.saveDraft(scope, task, input.agentId(), evidence);
+    }
+
+    @Transactional
     public long assign(long userId, NewTask input) {
         Scope scope = access.forUser(userId);
         scope.requireOwner();
         String title = text(input.title(), "title", 200, true);
         String description = text(input.description(), "description", 4000, false);
+        Integer points = null;
+        String reason = null;
+        var requestedPoints = input.initialPoints();
+        if (requestedPoints != null || input.scoreReason() != null) {
+            if (requestedPoints == null || !requestedPoints.isIntegralNumber()
+                    || !requestedPoints.canConvertToInt() || requestedPoints.intValue() < 1) {
+                throw ApiFailure.invalid("task.initialPoints");
+            }
+            points = requestedPoints.intValue();
+            reason = text(input.scoreReason(), "scoreReason", 4000, true);
+        }
         if (input.dueDate() == null || input.dueDate().getYear() < 1 || input.dueDate().getYear() > 9999) {
             throw ApiFailure.invalid("task.dueDate");
         }
@@ -97,9 +151,11 @@ class Tasks {
             throw ApiFailure.invalid("task.assignee");
         }
         long taskId = db.queryForObject("""
-                INSERT INTO ac_task (company_id, project_id, assignee_id, title, description, due_date, status, version)
-                VALUES (?, ?, ?, ?, ?, ?, 'assigned', 0) RETURNING id
-                """, Long.class, scope.company().id(), scope.project().id(), input.assigneeId(), title, description, input.dueDate());
+                INSERT INTO ac_task (company_id, project_id, assignee_id, title, description, due_date, status, version,
+                                     initial_points, score_reason)
+                VALUES (?, ?, ?, ?, ?, ?, 'assigned', 0, ?, ?) RETURNING id
+                """, Long.class, scope.company().id(), scope.project().id(), input.assigneeId(), title, description,
+                input.dueDate(), points, reason);
         addEvent(scope, taskId, 0, "assigned", "");
         return taskId;
     }
@@ -117,13 +173,16 @@ class Tasks {
     @Transactional
     public void review(long userId, long taskId, Review input) {
         Scope scope = access.forUser(userId);
-        scope.requireOwner();
+        if (!scope.isOwner() && !access.hasActiveWeeklyRole(scope)) {
+            throw new ApiFailure(HttpStatus.FORBIDDEN, "task.reviewerOnly");
+        }
         String decision = text(input.decision(), "decision", 16, true);
         String status = switch (decision) {
             case "approve" -> "approved";
             case "return" -> "returned";
             default -> throw ApiFailure.invalid("task.decision");
         };
+        if (status.equals("approved")) access.lockCompany(scope);
         transition(scope, taskId, input.version(), status, text(input.reason(), "reason", 4000, true));
     }
 
@@ -131,11 +190,17 @@ class Tasks {
         if (expected == null || expected < 0) {
             throw ApiFailure.invalid("task.version");
         }
-        record Previous(String status, int version) {}
-        var before = db.query("SELECT t.status, t.version FROM ac_task t WHERE " + VISIBLE + " AND t.id = ? FOR UPDATE",
-                (rs, row) -> new Previous(rs.getString("status"), rs.getInt("version")),
-                scope.company().id(), scope.project().id(), scope.isOwner(), scope.user().id(), taskId)
+        boolean weeklyReview = !scope.isOwner() && !next.equals("submitted");
+        record Previous(String status, int version, long assignee) {}
+        String reviewable = weeklyReview ? " AND t.status = 'submitted'" : "";
+        var before = db.query("SELECT t.status, t.version, t.assignee_id FROM ac_task t WHERE " + VISIBLE
+                        + " AND t.id = ?" + reviewable + " FOR UPDATE",
+                (rs, row) -> new Previous(rs.getString("status"), rs.getInt("version"), rs.getLong("assignee_id")),
+                scope.company().id(), scope.project().id(), scope.isOwner() || weeklyReview, scope.user().id(), taskId)
                 .stream().findFirst().orElseThrow(ApiFailure::taskMissing);
+        if (weeklyReview && (before.assignee() == scope.user().id() || !access.hasActiveWeeklyRole(scope))) {
+            throw new ApiFailure(HttpStatus.FORBIDDEN, "task.reviewerOnly");
+        }
         if (expected != before.version()) {
             throw new ApiFailure(HttpStatus.CONFLICT, "task.changed");
         }

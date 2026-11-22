@@ -2,10 +2,12 @@
 param(
     [ValidateRange(1024, 65535)][int]$Port = 8080,
     [ValidateRange(1024, 65535)][int]$DbPort = 55432,
+    [ValidatePattern('^[a-z][a-z0-9_]{0,62}$')][string]$Database = 'postgres',
     [string]$DataRoot = (Join-Path $env:LOCALAPPDATA 'ArtificialCompany\prototype-01')
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'postgres-local.ps1')
 $projectRoot = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $projectRoot
 $DataRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataRoot)
@@ -22,18 +24,6 @@ function Assert-Tool([string]$tool) {
 
 function Assert-Exit([string]$message) {
     if ($LASTEXITCODE -ne 0) { throw "$message (exit $LASTEXITCODE)" }
-}
-
-function Resolve-PostgresBin {
-    $found = Get-Command pg_ctl.exe -ErrorAction SilentlyContinue
-    if ($found) { return (Split-Path $found.Source -Parent) }
-    $installs = Get-ChildItem -Directory -Path "$env:ProgramFiles\PostgreSQL\*" -ErrorAction SilentlyContinue |
-        Sort-Object { $_.Name -as [version] } -Descending
-    foreach ($install in $installs) {
-        $bin = Join-Path $install.FullName 'bin'
-        if (Test-Path -LiteralPath (Join-Path $bin 'pg_ctl.exe')) { return $bin }
-    }
-    throw 'PostgreSQL could not be found. Add its bin directory to PATH.'
 }
 
 try {
@@ -90,14 +80,14 @@ try {
     } else { Assert-Exit 'Could not read the local database status' }
 
     $env:AC_PORT = "$Port"
-    $env:AC_DB_URL = "jdbc:postgresql://127.0.0.1:${DbPort}/postgres"
+    $env:AC_DB_URL = "jdbc:postgresql://127.0.0.1:${DbPort}/$Database"
     $env:AC_DB_USER = 'ac_local'
     $env:AC_DB_PASSWORD = [IO.File]::ReadAllText($credentialPath).Trim()
     Write-Host ""
-    Write-Host "Artificial Company 0.1  |  http://127.0.0.1:$Port"
+    Write-Host "Artificial Company 0.5  |  http://127.0.0.1:$Port"
     Write-Host 'When you see "Started ArtificialCompanyApplication", open the address above in your browser.'
     Write-Host 'Press Ctrl+C to stop.'
-    & java.exe '-Dfile.encoding=UTF-8' -jar (Join-Path $projectRoot 'target\artificial-company-0.1.0.jar')
+    & java.exe '-Dfile.encoding=UTF-8' -jar (Join-Path $projectRoot 'target\artificial-company-0.5.0.jar')
     Assert-Exit 'The server exited unexpectedly'
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red

@@ -1,4 +1,4 @@
-# Artificial Company 0.1
+# Artificial Company 0.5
 
 Artificial Company is a shared office for managing project tasks. A company owner adds an employee and assigns a task. The employee submits work as text or a link. The owner can approve it or request changes. Both people can see what happened, who took each action and when.
 
@@ -21,19 +21,90 @@ Open a regular browser window for the owner and a private window or another brow
 | Step | Account | What to do |
 | --- | --- | --- |
 | 1 | Owner | Enter your company and project names, full name, username and a password of at least eight characters. Select **Create company**. Your desk appears in the lower-right office. |
-| 2 | Owner | Select **Add employee** and create a login for Alex. A blue desk appears. Select **Create task**, assign “Edit the welcome message” to Alex and choose a due date. |
+| 2 | Owner | Select **Add employee** and create a login for Alex. A blue desk appears. Select **Create task**, assign “Edit the welcome message” to Alex and choose a due date. Enter starting points and a short scoring rationale, such as 5 points for drafting and reviewing the message. |
 | 3 | Employee | Open the same [local address](http://127.0.0.1:8080) in the private window. Select **Sign in** and use Alex’s login. Open the task, enter “The first draft is ready” under **Submission evidence**, then select **Submit work**. |
 | 4 | Owner | Open the task. Enter “Please include a link to the final draft” under **Review notes**, then select **Request changes**. |
 | 5 | Employee | Read the review note, add a link as your submission evidence and select **Submit work** again. |
 | 6 | Owner | Enter a review note and select **Approve**. Refresh both windows and reopen the task. Both accounts see **Approved** and the five events, from assignment through approval. |
 
-Open windows pick up changes within a few seconds or when you switch back to them.
+In the office, find Alex’s blue desk by its project color. As the task moves from **Assigned** to **In review**, **Changes requested** and **Approved**, the desk and the task card update together. Hover over, focus or select the desk to read its status. When Alex has several tasks, the desk shows a count for each status. The owner can inspect everyone’s work on the project. Employees can inspect their own work.
+
+The owner can set **Manager desks** to 0, 1 or 2 in **Head office**. Everyone sees the same layout within a few seconds or when they switch back to the office. With six employees, the office has seven desks before adding the manager desks, eight with one, and nine with both. Active weekly managers occupy these desks when weekly roles are enabled.
+
+An employee can request help from their task card. A colleague can offer help on the **Help board**, and the requester can accept the offer there. The project team sees the summary and offers. After approving the task, the owner can verify an accepted contribution and record points and a rationale. Each helper earns those points once per task. The requester keeps the task’s starting score.
+
+The **Performance** page shows points from approved tasks and verified contributions. Coworkers can see the points and a short category label. The task title and rationale follow the task’s existing access permissions. An employee can request a score review there, see the owner’s decision, and appeal it. Each decision and its rationale stays in the review history.
+
+For a local appeal trial, set `AC_TRIAL_APPEAL_REVIEWER` to a separate employee account’s username before running `Start.cmd`. The trial reviewer can resolve appealed reviews in their own company and project. Use a dedicated account with sample data for this trial.
+
+## Agents
+
+Employees can request an agent on the **Agents** page. The company owner and active weekly managers can grant or revoke creation permission and approve or reject pending requests. Employees with creation permission can create their own agents directly. Requests from a parent agent always require their own approval. A pending or rejected request occupies no desk.
+
+An assigned agent can draft a submission summary from the task card. The local draft uses an excerpt from the latest submission and records its task version. It runs without an external service.
+
+## Weekly roles (local trial)
+
+The `AC_TRIAL_WEEKLY_ROLES` switch is off by default. The local trial uses the previous Monday–Sunday week in Istanbul. For example, points earned from Monday, November 16 through Sunday, November 22, 2026 determine the roles for November 23–29. Approved work and verified contributions earn points in that period. The two highest eligible scores earn weekly roles, with a lottery for ties. Employees can opt out on the **Team** page.
+
+An active weekly manager can review submitted tasks in their project and publish one of the shared seating presets. When both have published a preset, the first manager’s choice applies to the office. The trial uses the second manager’s choice if only they have published, and the classic appearance if neither active manager has published.
 
 ## Local data
 
-The launcher creates a PostgreSQL data directory at `%LOCALAPPDATA%\ArtificialCompany\prototype-01` and reuses it on later runs. The database listens on port `55432` and the web server on `8080`, both on `127.0.0.1`. Account passwords are stored as salted hashes.
+The launcher reuses `%LOCALAPPDATA%\ArtificialCompany\prototype-01`, including existing 0.1 accounts and tasks. Existing offices start with zero manager desks on upgrade. The database listens on port `55432` and the web server on `8080`, both on `127.0.0.1`. Account passwords are stored as salted hashes.
 
 If you set `-DataRoot`, choose a directory outside the project. It contains the database records and the password that the launcher generates for PostgreSQL.
+
+## Back up and restore the local office
+
+With the office running, save an archive to a new file in an existing directory outside the repository and the PostgreSQL data directory. The archive contains office data and password hashes. Keep it with your private backups.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\office-data.ps1 -Action Backup -Archive "C:\OfficeBackups\office.dump"
+```
+
+To check recovery, stop the source office and start a separate local instance with a fresh data directory. While that instance is running, restore the archive to a new database name.
+
+```powershell
+.\Start.cmd -Port 18082 -DbPort 55434 -DataRoot "$env:LOCALAPPDATA\ArtificialCompany\recovery-test"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\office-data.ps1 -Action Restore -Archive "C:\OfficeBackups\office.dump" -DbPort 55434 -DataRoot "$env:LOCALAPPDATA\ArtificialCompany\recovery-test" -Database restored_office
+```
+
+Run the restore command in a second PowerShell window. Then stop the recovery instance and restart it with the restored database. Sign in with an existing office account and check a task’s history.
+
+```powershell
+.\Start.cmd -Port 18082 -DbPort 55434 -DataRoot "$env:LOCALAPPDATA\ArtificialCompany\recovery-test" -Database restored_office
+```
+
+## Pilot rehearsal
+
+Use a separate office with a company owner, an employee and a helper. Use a separate employee account for the appeal reviewer when exercising the appeal trial.
+
+1. Assign a representative task with a starting score and rationale. Have the employee ask for help and accept an offer.
+2. Return the first submission with a reason, then approve the revision. Verify the helper’s contribution and check that another coworker sees the points and category label according to their project permissions.
+3. Submit a score appeal and check the corrected score alongside the original decision. If weekly roles are enabled for the rehearsal, observe one weekly change and confirm that the current office appearance and permissions follow the active terms.
+4. Restore the backup in a separate instance and compare the task history with the source office.
+
+The sample rehearsal can also run from the command line. Start a fresh instance with weekly roles enabled and a new reviewer username.
+
+```powershell
+$env:AC_TRIAL_WEEKLY_ROLES = 'true'
+$env:AC_TRIAL_APPEAL_REVIEWER = 'pilot_review_sample'
+.\Start.cmd -Port 18083 -DbPort 55435 -DataRoot "$env:LOCALAPPDATA\ArtificialCompany\pilot-rehearsal"
+```
+
+In a second PowerShell window, run the following against that same instance. Set `AC_TEST_PSQL` to the path to `psql.exe` if it is missing from `PATH`.
+
+```powershell
+$env:AC_TEST_URL = 'http://127.0.0.1:18083'
+$env:AC_TEST_DB_PORT = '55435'
+$env:AC_TEST_APPEAL_REVIEWER = 'pilot_review_sample'
+$previousPassword = $env:PGPASSWORD
+$env:PGPASSWORD = (Get-Content -Raw "$env:LOCALAPPDATA\ArtificialCompany\pilot-rehearsal\db-password").Trim()
+try { npm.cmd run test:pilot } finally { $env:PGPASSWORD = $previousPassword }
+```
+
+The rehearsal creates sample accounts and simulates the end of a weekly term in the test database. Use a fresh reviewer username on each run.
 
 ## Run the tests
 
@@ -48,6 +119,9 @@ The API and browser tests create company, employee and task records. Start a sep
 ```
 
 Once the server has started, open another PowerShell window in the project folder and run both suites.
+
+To exercise a resolved appeal in the API suite, start the test instance with `AC_TRIAL_APPEAL_REVIEWER` set to a fresh test username. Set `AC_TEST_APPEAL_REVIEWER` to the same username in the shell running the API suite. The suite creates that account.
+
 
 ```powershell
 npm.cmd run test:api

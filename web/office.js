@@ -1,19 +1,34 @@
 import './office.css';
-import { officeDesks } from './office-layout.mjs';
+import { deskTasks, helpVisits, officeDesks, projectColor } from './office-layout.mjs';
 import { officeFrame, paintOffice, project } from './office-illustration.js';
 import { makeAvatarStudio } from './office-avatars.js';
 import { roleName, t } from './language.js';
 
-export function mountOffice(container, members) {
-  const desks = officeDesks(members);
+const statusSymbols = { assigned: '⚑', submitted: '◷', returned: '↶', approved: '✓' };
+
+export function mountOffice(container, members, {
+  managerDeskCount = 0, project: currentProject, tasks = [], user, helpRequests = [], agents = [], weeklyRoles = [],
+  weeklyRanking = [],
+  weeklyAppearance,
+} = {}) {
+  const desks = officeDesks(members, managerDeskCount, agents, weeklyRoles, weeklyRanking);
+  const weeklyReviewer = weeklyRoles.some(role => role.memberId === user?.id);
+  const visits = helpVisits(desks, helpRequests);
+  const visitors = new Map();
+  for (const desk of desks) {
+    const hostId = visits.get(desk.member?.id);
+    if (hostId != null) visitors.set(hostId, desk);
+  }
   const stage = document.createElement('div');
   stage.className = 'office-miniature';
   const canvas = document.createElement('canvas');
   canvas.setAttribute('role', 'img');
-  const employeeCount = desks.filter(desk => desk.member.role === 'employee').length;
+  const employeeCount = desks.filter(desk => desk.kind === 'employee').length;
   const employeeLabel = employeeCount ? ' ' + t.employeeDesks(employeeCount) : '';
-  canvas.setAttribute('aria-label', t.officeDescription + employeeLabel);
-  const caption = document.createElement('span');
+  const agentCount = desks.filter(desk => desk.kind === 'agent').length;
+  const agentLabel = agentCount ? ' ' + t.agentDeskCount(agentCount) : '';
+  canvas.setAttribute('aria-label', t.officeDescription + employeeLabel + agentLabel);
+  const caption = document.createElement('div');
   caption.className = 'desk-caption';
   caption.hidden = true;
   caption.setAttribute('aria-hidden', 'true');
@@ -21,7 +36,8 @@ export function mountOffice(container, members) {
   container.appendChild(stage);
   const studio = makeAvatarStudio();
   const context = canvas.getContext('2d');
-  const variations = new Map(desks.map((desk,index)=>[desk,index]));
+  const variations = new Map(desks.filter(desk => desk.kind !== 'manager' && desk.member)
+    .map((desk,index)=>[desk.member.id,index]));
   const controls = new Map();
   const events = new AbortController();
   const listen = (element, name, callback) => element.addEventListener(name,callback,{signal:events.signal});
@@ -31,31 +47,85 @@ export function mountOffice(container, members) {
     if (!frame || !context) return;
     context.setTransform(canvas.width / width,0,0,canvas.height / height,0,0);
     context.clearRect(0,0,width,height);
-    paintOffice(context,frame,desks,(ctx,desk,foot) => studio.draw(ctx,desk,foot,variations.get(desk),desk === inspected));
+    paintOffice(context, frame, desks, (ctx, desk, foot) => {
+      if (visits.has(desk.member.id)) return;
+      studio.draw(ctx, desk, foot, variations.get(desk.member.id), desk === inspected);
+      const visitor = visitors.get(desk.member.id);
+      if (visitor) {
+        studio.draw(ctx, visitor, project(desk.x + .74, 0, desk.z - .62), variations.get(visitor.member.id), visitor === inspected);
+      }
+    }, weeklyAppearance?.preset);
   }
   function positionCaption() {
     if (!inspected || !frame) return;
     const [x,y] = project(inspected.x,1.63,inspected.z-.41);
     const margin = caption.offsetWidth / 2 + 5;
     caption.style.left = Math.max(margin,Math.min(width-margin,frame.ox+x*frame.scale)) + 'px';
-    caption.style.top = Math.max(caption.offsetHeight+4,frame.oy+y*frame.scale-3) + 'px';
+    caption.style.top = Math.min(height-3, Math.max(caption.offsetHeight+3,frame.oy+y*frame.scale-3)) + 'px';
   }
   function inspect(desk) {
     if (inspected === desk) return;
     inspected = desk;
     caption.hidden = !desk;
     if (desk) {
-      caption.textContent = controls.get(desk).getAttribute('aria-label');
+      const button = controls.get(desk);
+      caption.textContent = button.getAttribute('aria-label');
+      if (desk.tasks?.length) {
+        const list = document.createElement('ul');
+        for (const task of desk.tasks) {
+          const item = document.createElement('li');
+          item.textContent = task.title + ' · ' + t.statuses[task.status];
+          list.append(item);
+        }
+        caption.append(list);
+      }
       positionCaption();
     }
     draw();
   }
   for (const desk of desks) {
-    if (!desk.member.name) continue; // The anonymous sign-in preview has no member to inspect.
+    const manager = desk.kind === 'manager';
+    const agent = desk.kind === 'agent';
+    if (!manager && !agent && !desk.member.name) continue;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'desk-person';
-    button.setAttribute('aria-label', desk.member.name + ' · ' + roleName(desk.member));
+    button.dataset.deskKind = desk.kind;
+    button.dataset.desk = manager ? 'manager-' + desk.number : agent ? 'agent-' + desk.agent.id : 'member-' + desk.member.id;
+    const labels = manager ? [t.managerDesk(desk.number), desk.member ? desk.member.name : t.vacantDesk]
+      : agent ? [desk.agent.name, t.agentDesk] : [desk.member.name, roleName(desk.member)];
+    const visitor = visitors.get(desk.member?.id);
+    const hostId = visits.get(desk.member?.id);
+    if (desk.kind === 'employee' && currentProject) {
+      desk.projectColor = projectColor(currentProject.id);
+      desk.tasks = deskTasks(desk.member, user, tasks, weeklyReviewer);
+      labels.push(currentProject.name);
+      if (desk.tasks?.length) {
+        const counts = new Map();
+        for (const task of desk.tasks) counts.set(task.status, (counts.get(task.status) || 0) + 1);
+        const signals = document.createElement('span');
+        signals.className = 'desk-signals';
+        signals.setAttribute('aria-hidden', 'true');
+        for (const [status, symbol] of Object.entries(statusSymbols)) {
+          if (!counts.has(status)) continue;
+          const label = t.statuses[status] + ' ×' + counts.get(status);
+          labels.push(label);
+          const signal = document.createElement('span');
+          signal.className = 'desk-signal status ' + status;
+          signal.dataset.status = status;
+          signal.textContent = symbol;
+          signals.append(signal);
+        }
+        button.append(signals);
+        button.setAttribute('aria-description', desk.tasks.map(task => task.title + ' · ' + t.statuses[task.status]).join('. '));
+      } else {
+        labels.push(desk.tasks === null ? t.deskTasksPrivate : t.noTasks);
+      }
+    }
+    if (visitor) labels.push(t.helpVisitor(visitor.member.name));
+    if (hostId != null) labels.push(t.helpVisiting(members.find(member => member.id === hostId).name));
+    if (desk.away) labels.push(t.weeklyEmployee);
+    button.setAttribute('aria-label', labels.join(' · '));
     button.setAttribute('aria-pressed','false');
     stage.append(button);
     controls.set(desk,button);
@@ -67,12 +137,14 @@ export function mountOffice(container, members) {
       if (pinned) controls.get(pinned).setAttribute('aria-pressed','false');
       pinned = pinned === desk ? undefined : desk;
       button.setAttribute('aria-pressed',String(Boolean(pinned)));
+      caption.classList.toggle('pinned', Boolean(pinned));
       inspect(pinned);
     });
   }
   function dismiss() {
     if (pinned) controls.get(pinned).setAttribute('aria-pressed','false');
     pinned = undefined;
+    caption.classList.remove('pinned');
     inspect(undefined);
   }
   listen(canvas,'pointerdown',dismiss);
@@ -86,11 +158,12 @@ export function mountOffice(container, members) {
     canvas.height = Math.round(height * ratio);
     frame = officeFrame(width,height);
     for (const [desk,button] of controls) {
-      const [x,y] = project(desk.x,.71,desk.z-.18);
+      const [x,y] = project(desk.x, desk.kind === 'agent' ? .85 : .71,
+        desk.z + (desk.kind === 'manager' ? .55 : desk.kind === 'agent' ? 0 : -.18));
       button.style.left = frame.ox+x*frame.scale+'px';
       button.style.top = frame.oy+y*frame.scale+'px';
-      button.style.width = Math.max(24,.98*frame.scale)+'px';
-      button.style.height = Math.max(25,1.42*frame.scale)+'px';
+      button.style.width = Math.max(24, (desk.kind === 'agent' ? .52 : .98) * frame.scale) + 'px';
+      button.style.height = Math.max(25, (desk.kind === 'agent' ? .72 : 1.42) * frame.scale) + 'px';
     }
     positionCaption();
     draw();

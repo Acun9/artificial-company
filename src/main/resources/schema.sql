@@ -3,6 +3,9 @@ CREATE TABLE IF NOT EXISTS ac_company (
     name varchar(100) NOT NULL
 );
 
+ALTER TABLE ac_company ADD COLUMN IF NOT EXISTS manager_desk_count smallint
+    NOT NULL DEFAULT 0 CHECK (manager_desk_count BETWEEN 0 AND 2);
+
 CREATE TABLE IF NOT EXISTS ac_project (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     company_id bigint NOT NULL REFERENCES ac_company(id),
@@ -22,6 +25,8 @@ CREATE TABLE IF NOT EXISTS ac_member (
     UNIQUE (id, project_id, company_id)
 );
 
+ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS weekly_candidate boolean NOT NULL DEFAULT true;
+
 CREATE TABLE IF NOT EXISTS ac_task (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     company_id bigint NOT NULL,
@@ -36,7 +41,52 @@ CREATE TABLE IF NOT EXISTS ac_task (
     UNIQUE (id, project_id, company_id)
 );
 
+ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS initial_points integer CHECK (initial_points > 0);
+ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS score_reason varchar(4000)
+    CHECK ((initial_points IS NULL AND score_reason IS NULL)
+        OR (initial_points IS NOT NULL AND score_reason IS NOT NULL AND length(trim(score_reason)) > 0));
+
 CREATE INDEX IF NOT EXISTS ac_task_project ON ac_task(company_id, project_id, assignee_id);
+
+CREATE TABLE IF NOT EXISTS ac_help_request (
+    task_id bigint PRIMARY KEY,
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    requester_id bigint NOT NULL,
+    summary varchar(1000) NOT NULL,
+    FOREIGN KEY (task_id, project_id, company_id) REFERENCES ac_task(id, project_id, company_id),
+    FOREIGN KEY (requester_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id),
+    UNIQUE (task_id, project_id, company_id)
+);
+
+CREATE TABLE IF NOT EXISTS ac_help_offer (
+    task_id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    helper_id bigint NOT NULL,
+    note varchar(1000) NOT NULL,
+    accepted boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (task_id, helper_id),
+    FOREIGN KEY (task_id, project_id, company_id) REFERENCES ac_help_request(task_id, project_id, company_id),
+    FOREIGN KEY (helper_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+CREATE TABLE IF NOT EXISTS ac_help_contribution (
+    task_id bigint NOT NULL,
+    helper_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    reviewer_id bigint NOT NULL,
+    points integer NOT NULL CHECK (points > 0),
+    reason varchar(4000) NOT NULL,
+    PRIMARY KEY (task_id, helper_id),
+    FOREIGN KEY (task_id, helper_id) REFERENCES ac_help_offer(task_id, helper_id),
+    FOREIGN KEY (task_id, project_id, company_id) REFERENCES ac_task(id, project_id, company_id),
+    FOREIGN KEY (reviewer_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+ALTER TABLE ac_help_contribution ADD COLUMN IF NOT EXISTS recorded_at timestamptz;
+ALTER TABLE ac_help_contribution ALTER COLUMN recorded_at SET DEFAULT clock_timestamp();
 
 CREATE TABLE IF NOT EXISTS ac_event (
     task_id bigint NOT NULL,
@@ -50,4 +100,127 @@ CREATE TABLE IF NOT EXISTS ac_event (
     PRIMARY KEY (task_id, version),
     FOREIGN KEY (task_id, project_id, company_id) REFERENCES ac_task(id, project_id, company_id),
     FOREIGN KEY (actor_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+CREATE TABLE IF NOT EXISTS ac_score_event (
+    task_id bigint NOT NULL,
+    phase smallint NOT NULL CHECK (phase BETWEEN 0 AND 3),
+    project_id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    actor_id bigint NOT NULL,
+    reason varchar(4000) NOT NULL,
+    points integer CHECK (points IS NULL OR (points > 0 AND phase IN (1, 3))),
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (task_id, phase),
+    FOREIGN KEY (task_id, project_id, company_id) REFERENCES ac_task(id, project_id, company_id),
+    FOREIGN KEY (actor_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+CREATE TABLE IF NOT EXISTS ac_agent (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    name varchar(100) NOT NULL,
+    created_by bigint NOT NULL,
+    parent_id bigint,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (id, project_id, company_id),
+    FOREIGN KEY (created_by, project_id, company_id) REFERENCES ac_member(id, project_id, company_id),
+    FOREIGN KEY (parent_id, project_id, company_id) REFERENCES ac_agent(id, project_id, company_id)
+);
+
+CREATE INDEX IF NOT EXISTS ac_agent_scope ON ac_agent(company_id, project_id, id);
+
+CREATE TABLE IF NOT EXISTS ac_agent_request (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    requester_id bigint NOT NULL,
+    client_key uuid NOT NULL,
+    name varchar(100) NOT NULL,
+    status varchar(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (requester_id, client_key),
+    FOREIGN KEY (requester_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+ALTER TABLE ac_agent_request ADD COLUMN IF NOT EXISTS parent_agent_id bigint REFERENCES ac_agent(id);
+ALTER TABLE ac_agent_request ADD COLUMN IF NOT EXISTS reviewer_id bigint REFERENCES ac_member(id);
+ALTER TABLE ac_agent_request ADD COLUMN IF NOT EXISTS created_agent_id bigint UNIQUE REFERENCES ac_agent(id);
+ALTER TABLE ac_agent_request ADD COLUMN IF NOT EXISTS review_reason varchar(1000);
+
+CREATE TABLE IF NOT EXISTS ac_agent_permission (
+    employee_id bigint PRIMARY KEY,
+    project_id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    granted_by bigint NOT NULL,
+    FOREIGN KEY (employee_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id),
+    FOREIGN KEY (granted_by, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+CREATE TABLE IF NOT EXISTS ac_agent_draft (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_id bigint NOT NULL,
+    task_version integer NOT NULL,
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    agent_id bigint NOT NULL,
+    requested_by bigint NOT NULL,
+    evidence_excerpt text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (task_id, task_version, agent_id),
+    FOREIGN KEY (task_id, task_version) REFERENCES ac_event(task_id, version),
+    FOREIGN KEY (task_id, project_id, company_id) REFERENCES ac_task(id, project_id, company_id),
+    FOREIGN KEY (agent_id, project_id, company_id) REFERENCES ac_agent(id, project_id, company_id),
+    FOREIGN KEY (requested_by, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+CREATE TABLE IF NOT EXISTS ac_weekly_trial_term (
+    member_id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    seat smallint NOT NULL CHECK (seat BETWEEN 1 AND 2),
+    starts_at timestamptz NOT NULL,
+    ends_at timestamptz NOT NULL CHECK (ends_at > starts_at),
+    reason varchar(1000) NOT NULL,
+    PRIMARY KEY (member_id, starts_at),
+    UNIQUE (company_id, project_id, seat, starts_at),
+    FOREIGN KEY (member_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+ALTER TABLE ac_weekly_trial_term ADD COLUMN IF NOT EXISTS earned_points bigint;
+ALTER TABLE ac_weekly_trial_term ADD COLUMN IF NOT EXISTS drawn_by_lot boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS ac_weekly_trial_cycle (
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    starts_at timestamptz NOT NULL,
+    ends_at timestamptz NOT NULL CHECK (ends_at > starts_at),
+    score_window_starts_at timestamptz NOT NULL CHECK (starts_at > score_window_starts_at),
+    PRIMARY KEY (company_id, project_id, starts_at),
+    FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id)
+);
+
+CREATE TABLE IF NOT EXISTS ac_weekly_trial_rank (
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    starts_at timestamptz NOT NULL,
+    member_id bigint NOT NULL,
+    position integer NOT NULL CHECK (position > 0),
+    earned_points bigint NOT NULL CHECK (earned_points >= 0),
+    PRIMARY KEY (company_id, project_id, starts_at, member_id),
+    UNIQUE (company_id, project_id, starts_at, position),
+    FOREIGN KEY (company_id, project_id, starts_at) REFERENCES ac_weekly_trial_cycle(company_id, project_id, starts_at),
+    FOREIGN KEY (member_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+ALTER TABLE ac_weekly_trial_rank ADD COLUMN IF NOT EXISTS eligible boolean NOT NULL DEFAULT true;
+
+CREATE TABLE IF NOT EXISTS ac_weekly_trial_appearance (
+    member_id bigint NOT NULL,
+    starts_at timestamptz NOT NULL,
+    preset varchar(16) NOT NULL CHECK (preset IN ('classic', 'garden', 'evening')),
+    published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (member_id, starts_at),
+    FOREIGN KEY (member_id, starts_at) REFERENCES ac_weekly_trial_term(member_id, starts_at)
 );

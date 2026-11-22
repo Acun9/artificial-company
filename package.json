@@ -1,13 +1,14 @@
 {
   "name": "artificial-company",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build web --base ./",
     "test:api": "node --test tests/acceptance.mjs",
     "test:office": "node --test tests/office-layout.test.mjs",
-    "test:browser": "node --test tests/browser.mjs"
+    "test:browser": "node --test tests/browser.mjs",
+    "test:pilot": "node --test tests/pilot-rehearsal.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.0",

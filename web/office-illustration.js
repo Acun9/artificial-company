@@ -25,7 +25,17 @@ export function officeFrame(width, height) {
   return { scale, ox: (width - (maxX + minX) * scale) / 2, oy: (height - (maxY + minY) * scale) / 2 };
 }
 
-export function paintOffice(ctx, frame, desks, avatar) {
+const seatingThemes = {
+  classic: { sofa:['#bd7453','#a65f46','#90523d'], cushion:['#dc9a72','#c8825d','#b46e4f'],
+    seam:'#e9aa7c', rug:['#b4ae88','#ddd1ac'] },
+  garden: { sofa:['#577b5d','#466950','#385843'], cushion:['#a2b888','#849e74','#69865c'],
+    seam:'#bccd9d', rug:['#c9c7a4','#e5d8b4'] },
+  evening: { sofa:['#665874','#534963','#443a52'], cushion:['#a590ad','#88778f','#716180'],
+    seam:'#bea9c3', rug:['#918aa4','#beb3c3'] },
+};
+
+export function paintOffice(ctx, frame, desks, avatar, preset) {
+  const seating = seatingThemes[preset] || seatingThemes.classic;
   ctx.save();
   ctx.translate(frame.ox, frame.oy);
   ctx.scale(frame.scale, frame.scale);
@@ -221,8 +231,7 @@ export function paintOffice(ctx, frame, desks, avatar) {
   }
   function sofa() {
     const x=7.53,z=.39;
-    const base=['#bd7453','#a65f46','#90523d'];
-    const cushion=['#dc9a72','#c8825d','#b46e4f'];
+    const { sofa:base, cushion, seam } = seating;
     shadow(x+1.22,z+.69,1.21,.37);
     for(const xx of [x+.15,x+2.14]) for(const zz of [z+.1,z+.78]) box(xx,.02,zz,.1,.19,.11,darkWood);
     box(x,.18,z,2.40,.32,1.02,base);
@@ -231,7 +240,7 @@ export function paintOffice(ctx, frame, desks, avatar) {
       const xx=x+.145+i*1.06;
       box(xx,.47,z+.105,1.025,.44,.195,cushion);
       box(xx,.47,z+.32,1.025,.13,.62,cushion);
-      edge([xx+.055,.906,z+.306],[xx+.965,.906,z+.306],'#e9aa7c',.014);
+      edge([xx+.055,.906,z+.306],[xx+.965,.906,z+.306],seam,.014);
     }
     for(const xx of [x,x+2.245]) box(xx,.44,z+.07,.155,.29,.91,base);
     box(x+1.78,.58,z+.32,.37,.32,.115,['#d5ceb1','#c0bda2','#b0a88d']);
@@ -247,28 +256,47 @@ export function paintOffice(ctx, frame, desks, avatar) {
       shape([[0,h],[0,h*.78],[w*.35,h*.39],[w*.72,h],[w*.99,h*.60],[w,h]],'#748f8a');
     });
   }
-  function chair(x,z) {
+  function chair(x,z,facingBack=false) {
     shadow(x,z,.34,.104);
     for(const dx of [-.18,.18]) edge([x,.23,z],[x+dx,.09,z+.12], '#495451',.043);
     cylinder(x,.085,z,.043,.32,'#74776a','#555d55');
     box(x-.25,.39,z-.19,.5,.10,.40,steel);
-    box(x-.23,.46,z-.23,.46,.39,.08,['#718484','#5d7373','#4a615f']);
+    box(x-.23,.46,z+(facingBack?.15:-.23),.46,.39,.08,['#718484','#5d7373','#4a615f']);
   }
   function desktop(desk) {
-    const {x,z,member}=desk, owner=member.role==='owner';
+    const {x,z}=desk, owner=desk.kind==='owner', manager=desk.kind==='manager';
     const w=owner?1.96:1.60, d=.79;
     for(const dx of [-w/2+.12,w/2-.15]) for(const dz of [.08,d-.15])
       box(x+dx,.04,z+dz,.088,.69,.087,owner?darkWood:steel);
     box(x-w/2+.065,.46,z+.09,w-.13,.19,.075,owner?darkWood:steel);
-    box(x-w/2,.7,z,w,.096,d,owner?oak:['#94b9c3','#5d8fa6','#4c798b']);
+    const surface = owner ? oak : manager ? brass : ['#94b9c3','#5d8fa6','#4c798b'];
+    box(x-w/2,.7,z,w,.096,d,surface);
     const sy=.797;
-    screen(x+.085,sy,z+.32,!owner);
+    if (desk.projectColor) {
+      ground(x-w/2+.03,z+.03,.28,d-.06,desk.projectColor,sy+.002);
+    }
+    screen(x+.085,sy,z+.32,desk.kind==='employee');
     box(x-.11,sy,z+.51,.38,.018,.117,steel);
     for(let i=0;i<6;i++) edge([x-.086+i*.057,sy+.021,z+.535],[x-.086+i*.057,sy+.021,z+.598],'#b1b8ae',.009);
     box(x-w/2+.09,sy,z+.38,.25,.034,.29,['#d6b682','#a98058','#aa8c68']);
     box(x-w/2+.112,sy+.034,z+.4,.21,.012,.25,['#e8d8b3','#c0ad8a','#c5b393']);
     cylinder(x+w/2-.19,sy,z+.52,.080,.128,'#ded8b4',owner?'#638378':'#d6b38e',.069);
     spot(x+w/2-.19,sy+.13,z+.52,.055,.022,'#75664d');
+  }
+  function agentDesk(desk) {
+    const { x, z, facesAisle } = desk;
+    const tabletop = ['#89b5a0', '#669584', '#4c7465'];
+    shadow(x, z, .30, .34, .15);
+    for (const end of [-.31, .26]) box(x - .15, .01, z + end, .30, .61, .06, steel);
+    box(x - .245, .60, z - .40, .49, .09, .80, tabletop);
+    cylinder(x, .69, z, .16, .075, '#a5b6a8', '#677a74');
+    box(x - .135, .76, z - .22, .27, .38, .44, ['#d6e4d7', '#96aca7', '#6f8984']);
+    const faceX = x + (facesAisle ? .137 : -.137);
+    wallPane(faceX, .834, z - .17, .34, .23, false, (w, h) => {
+      rect(0, 0, w, h, '#304d4e');
+      rect(w * .21, h * .40, .045, .04, '#aee6cc');
+      rect(w * .65, h * .40, .045, .04, '#aee6cc');
+    });
   }
   function glass(x,z,w,d) {
     const alongX=w>d, len=alongX?w:d, h=1.54;
@@ -321,12 +349,12 @@ export function paintOffice(ctx, frame, desks, avatar) {
   poster(8.26,2.12,.065,.68,.89,true,0);
   poster(9.14,2.07,.065,.51,.69,true,1);
   poster(.06,2.20,5.12,.95,1.22,false,0);
-  rug(7.27,1.03,3.05,1.78,'#b4ae88','#ddd1ac');
+  rug(7.27,1.03,3.05,1.78,...seating.rug);
   rug(7.80,4.09,2.75,2.34,'#bb9170','#d9ba94');
 
   const objects = [];
   const add=(x,z,draw)=>objects.push({order:depth(x,z),draw});
-  add(.42,3.28,shelves);
+  if (!desks.some(desk => desk.kind === 'agent')) add(.42,3.28,shelves);
   add(3.71,.60,cabinet);
   add(.61,.69,()=>plant(.61,.012,.69,1.06,7,true));
   add(6.76,.62,()=>plant(6.76,.012,.62,1.30,3,true));
@@ -348,11 +376,22 @@ export function paintOffice(ctx, frame, desks, avatar) {
   add(10.52,3.90,()=>plant(10.52,.012,3.90,.78,9));
   add(.61,6.18,()=>plant(.61,.012,6.18,1.00,13,true));
   for(const desk of desks) {
+    if (desk.kind === 'agent') {
+      add(desk.x, desk.z, () => agentDesk(desk));
+      continue;
+    }
     add(desk.x,desk.z+.25,()=>{
-      const chairZ=desk.z-.41;
-      shadow(desk.x+.07,desk.z+.41,desk.member.role==='owner'?.98:.82,.22,.13);
+      const manager = desk.kind === 'manager';
+      const chairZ = desk.z + (manager ? 1.08 : -.41);
+      shadow(desk.x+.07,desk.z+.41,desk.kind==='owner'?.98:.82,.22,.13);
+      if (manager) {
+        desktop(desk);
+        chair(desk.x,chairZ,true);
+        if (desk.member) avatar(ctx,desk,project(desk.x,0,chairZ));
+        return;
+      }
       chair(desk.x,chairZ);
-      avatar(ctx,desk,project(desk.x,0,chairZ));
+      if (!desk.away) avatar(ctx,desk,project(desk.x,0,chairZ));
       desktop(desk);
     });
   }
