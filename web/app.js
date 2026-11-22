@@ -552,7 +552,9 @@ function applyState(next) {
     page = 'office';
   }
   const focused = document.activeElement;
-  const appearanceSelect = root.querySelector('.appearance-form select');
+  const appearanceForm = root.querySelector('.appearance-form');
+  const appearanceSelect = appearanceForm?.querySelector('select');
+  const appearancePublish = appearanceForm?.querySelector('button[type="submit"]');
   const currentTerm = previous?.weeklyRoles.find(role => role.memberId === previous.user.id);
   const nextTerm = next.weeklyRoles.find(role => role.memberId === next.user.id);
   const sameAppearanceTerm = appearanceSelect && currentTerm && nextTerm
@@ -567,6 +569,9 @@ function applyState(next) {
       updated.value = appearanceSelect.value;
     }
     if (updated && appearanceSelect === focused) updated.focus({ preventScroll: true });
+    if (appearancePublish === focused) {
+      root.querySelector('.appearance-form button[type="submit"]')?.focus({ preventScroll: true });
+    }
   }
   if (activeDialog?.kind === 'detail') {
     const current = next.tasks.find(item => item.id === activeDialog.id);

@@ -428,6 +428,14 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await preset.inputValue(), 'garden');
   assert.equal(await preset.evaluate(select => select === document.activeElement), true);
 
+  const publish = employeeOffice.locator('.appearance-form').getByRole('button');
+  await publish.focus();
+  sharedPreset = 'garden';
+  await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await employeeOffice.locator('[data-office-preset="garden"]').waitFor();
+  assert.equal(await publish.evaluate(button => button === document.activeElement), true,
+    'the publish button keeps focus during the same weekly term');
+
   startsAt = '2026-11-30T00:00:00+03:00';
   sharedPreset = 'classic';
   await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
