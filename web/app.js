@@ -306,7 +306,7 @@ function agentsPanel() {
   return sections ? `<div class="help-list">${sections}</div>` : `<p class="muted">${t.noAgents}</p>`;
 }
 
-function renderWorkspace() {
+function renderWorkspace(pinnedDeskId) {
   releaseScene();
   const user = state.user;
   const pages = t.pages;
@@ -334,7 +334,7 @@ function renderWorkspace() {
         : page === 'team' ? teamPanel() : page === 'help' ? helpPanel()
         : page === 'performance' ? performancePanel() : page === 'agents' ? agentsPanel() : taskPanel()}
       </div></main></div>`;
-  if (page === 'office') startScene(state.members, state);
+  if (page === 'office') startScene(state.members, { ...state, pinnedDeskId });
 }
 
 function dialogHeader(title, subtitle = '') {
@@ -575,6 +575,10 @@ function notify(key, fallback) {
 function applyState(next) {
   const previous = state;
   if (previous && JSON.stringify(next) === JSON.stringify(previous)) return;
+  const pinnedDeskId = previous?.user.id === next.user.id && previous.company.id === next.company.id
+    && previous.project.id === next.project.id
+    ? root.querySelector('.office-miniature button[data-desk][aria-pressed="true"]')?.dataset.desk
+    : undefined;
   if (previous && (previous.user.id !== next.user.id || previous.company.id !== next.company.id)) {
     closeDialog();
     page = 'office';
@@ -590,7 +594,7 @@ function applyState(next) {
     && previous.user.id === next.user.id && previous.company.id === next.company.id
     && previous.project.id === next.project.id;
   state = next;
-  renderWorkspace();
+  renderWorkspace(pinnedDeskId);
   if (sameAppearanceTerm) {
     const updated = root.querySelector('.appearance-form select');
     if (updated && !working && !appearanceSelect.selectedOptions[0]?.defaultSelected) {

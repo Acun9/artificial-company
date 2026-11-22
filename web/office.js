@@ -9,7 +9,7 @@ const statusSymbols = { assigned: '⚑', submitted: '◷', returned: '↶', appr
 export function mountOffice(container, members, {
   managerDeskCount = 0, project: currentProject, tasks = [], user, helpRequests = [], agents = [], weeklyRoles = [],
   weeklyRanking = [],
-  weeklyAppearance,
+  weeklyAppearance, pinnedDeskId,
 } = {}) {
   const desks = officeDesks(members, managerDeskCount, agents, weeklyRoles, weeklyRanking);
   const weeklyReviewer = weeklyRoles.some(role => role.memberId === user?.id);
@@ -126,7 +126,8 @@ export function mountOffice(container, members, {
     if (hostId != null) labels.push(t.helpVisiting(members.find(member => member.id === hostId).name));
     if (desk.away) labels.push(t.weeklyEmployee);
     button.setAttribute('aria-label', labels.join(' · '));
-    button.setAttribute('aria-pressed','false');
+    if (button.dataset.desk === pinnedDeskId) pinned = desk;
+    button.setAttribute('aria-pressed', String(pinned === desk));
     stage.append(button);
     controls.set(desk,button);
     listen(button,'pointerenter',()=>inspect(desk));
@@ -140,6 +141,10 @@ export function mountOffice(container, members, {
       caption.classList.toggle('pinned', Boolean(pinned));
       inspect(pinned);
     });
+  }
+  if (pinned) {
+    caption.classList.add('pinned');
+    inspect(pinned);
   }
   function dismiss() {
     if (pinned) controls.get(pinned).setAttribute('aria-pressed','false');

@@ -233,6 +233,8 @@ test('the owner and employee share the office layout and follow tasks at their d
   await expectStatus(owner, 'Assigned');
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
   const layout = owner.getByRole('combobox', { name: 'Manager desks', exact: true });
+  await employeeDesk(owner).click();
+  assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true');
   await layout.focus();
   await employee.bringToFront();
   await taskButton(employee).click();
@@ -265,6 +267,11 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDesk(owner).locator('[data-status="submitted"]').waitFor();
   assert.equal(await layout.evaluate(select => select === document.activeElement), true,
     'background task updates preserve keyboard focus on Manager desks');
+  assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true',
+    'a submitted task update keeps the same desk selected');
+  await office.locator('.desk-caption.pinned').getByText(title + ' · In review', { exact: true }).waitFor();
+  await employeeDesk(owner).press('Escape');
+  assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'false');
   await taskButton(owner).click();
   await expectStatus(owner, 'In review');
   await ownerDialog.getByText(initialEvidence, { exact: true }).waitFor();
