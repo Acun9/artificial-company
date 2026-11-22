@@ -395,6 +395,10 @@ function timeline(task) {
   }).join('')}</ol></section>`;
 }
 
+function draftingAgents(snapshot) {
+  return snapshot.agents.filter(agent => agent.assignedToYou);
+}
+
 function taskDetail(task) {
   const assignee = state.members.find(member => member.id === task.assigneeId);
   const canSubmit = state.user.role === 'employee' && task.assigneeId === state.user.id && ['assigned', 'returned'].includes(task.status);
@@ -416,7 +420,7 @@ function taskDetail(task) {
   const helpForm = canAsk ? `<form class="form-stack detail-action" data-form="open-help">
     ${longField('summary', t.helpSummary, t.helpShared)}${formMessage()}
     <div class="modal-footer">${submit(t.askHelp)}</div></form>` : '';
-  const ownAgents = state.agents.filter(agent => agent.assignedToYou);
+  const ownAgents = draftingAgents(state);
   const canDraft = ownAgents.length && task.history.some(event => event.status === 'submitted');
   const draftForm = canDraft ? `<form class="form-stack detail-action" data-form="agent-draft">
     <label class="field"><span>${t.draftAgent}</span><select name="agentId" required>
@@ -579,7 +583,9 @@ function applyState(next) {
     if (!current) closeDialog();
     else if (JSON.stringify(current) !== JSON.stringify(previousTask)
       || next.helpRequests.some(request => request.taskId === current.id)
-        !== previous?.helpRequests.some(request => request.taskId === current.id)) renderDetail(current);
+        !== previous?.helpRequests.some(request => request.taskId === current.id)
+      || (current.history.some(event => event.status === 'submitted')
+        && JSON.stringify(draftingAgents(next)) !== JSON.stringify(draftingAgents(previous)))) renderDetail(current);
   } else if (activeDialog?.kind === 'task') {
     // The form stays mounted so a background refresh keeps unfinished fields.
     const select = dialog.querySelector('select[name="assigneeId"]');
