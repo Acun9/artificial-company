@@ -37,11 +37,14 @@ try {
     }
     if (![IO.Directory]::Exists($DataRoot)) { throw 'Start the local office with the selected DataRoot first.' }
     Assert-OutsideDirectory $DataRoot 'Choose an archive path outside DataRoot.'
-    $pgBin = Resolve-PostgresBin
+    $pgBin = $null
     if ($Action -eq 'Restore') {
+        $pgBin = Resolve-PostgresBin
         & (Join-Path $pgBin 'pg_restore.exe') --list $Archive | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Could not read the PostgreSQL archive.' }
     }
+    if (![IO.File]::Exists($credentialPath)) { throw 'Start the local office with the selected DataRoot first.' }
+    if (!$pgBin) { $pgBin = Resolve-PostgresBin }
     $connection = @('--no-password', '--host=127.0.0.1', "--port=$DbPort", '--username=ac_local')
     $env:PGPASSWORD = [IO.File]::ReadAllText($credentialPath).Trim()
     $probe = @('--dbname=postgres', '--no-psqlrc', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1', '--command=SHOW data_directory')

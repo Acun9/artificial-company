@@ -65,4 +65,8 @@ test('office data commands check archive paths and target names before connectin
   copyFileSync(script, archive);
   assert.match(run('Backup', archive, 'postgres'), /Choose an unused archive filename/);
   assert.equal(existsSync(dataRoot), false);
+  mkdirSync(dataRoot);
+  const freshArchive = join(fixture, 'fresh.dump');
+  assert.match(run('Backup', freshArchive, 'postgres'), /Start the local office with the selected DataRoot first/);
+  assert.equal(existsSync(freshArchive), false);
 });
