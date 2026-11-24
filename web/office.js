@@ -16,7 +16,9 @@ export function mountOffice(container, members, studio, {
   const visitors = new Map();
   for (const desk of desks) {
     const hostId = visits.get(desk.member?.id);
-    if (hostId != null) visitors.set(hostId, desk);
+    if (desk.kind !== 'employee' || hostId == null) continue;
+    if (!visitors.has(hostId)) visitors.set(hostId, []);
+    visitors.get(hostId).push(desk);
   }
   const stage = document.createElement('div');
   stage.className = 'office-miniature';
@@ -48,10 +50,10 @@ export function mountOffice(container, members, studio, {
     paintOffice(context, frame, desks, (ctx, desk, foot) => {
       if (visits.has(desk.member.id)) return;
       studio.draw(ctx, desk, foot, variations.get(desk.member.id), desk === inspected);
-      const visitor = visitors.get(desk.member.id);
-      if (visitor) {
-        studio.draw(ctx, visitor, project(desk.x + .74, 0, desk.z - .62), variations.get(visitor.member.id), visitor === inspected);
-      }
+      visitors.get(desk.member.id)?.forEach((visitor, index) => {
+        const foot = project(desk.x + .74 + (index % 2) * .68, 0, desk.z - .62 - Math.floor(index / 2) * .53);
+        studio.draw(ctx, visitor, foot, variations.get(visitor.member.id), visitor === inspected);
+      });
     }, weeklyAppearance?.preset);
   }
   function positionCaption() {
@@ -92,7 +94,7 @@ export function mountOffice(container, members, studio, {
     button.dataset.desk = manager ? 'manager-' + desk.number : agent ? 'agent-' + desk.agent.id : 'member-' + desk.member.id;
     const labels = manager ? [t.managerDesk(desk.number), desk.member ? desk.member.name : t.vacantDesk]
       : agent ? [desk.agent.name, t.agentDesk] : [desk.member.name, roleName(desk.member)];
-    const visitor = visitors.get(desk.member?.id);
+    const deskVisitors = visitors.get(desk.member?.id) ?? [];
     const hostId = visits.get(desk.member?.id);
     if (desk.kind === 'employee' && currentProject) {
       desk.projectColor = projectColor(currentProject.id);
@@ -120,7 +122,7 @@ export function mountOffice(container, members, studio, {
         labels.push(desk.tasks === null ? t.deskTasksPrivate : t.noTasks);
       }
     }
-    if (visitor) labels.push(t.helpVisitor(visitor.member.name));
+    for (const visitor of deskVisitors) labels.push(t.helpVisitor(visitor.member.name));
     if (hostId != null) labels.push(t.helpVisiting(members.find(member => member.id === hostId).name));
     if (desk.away) labels.push(t.weeklyEmployee);
     button.setAttribute('aria-label', labels.join(' · '));

@@ -19,12 +19,15 @@ export function helpVisits(desks, requests) {
   const visits = new Map();
   const hosts = new Set();
   for (const request of requests) {
-    if (!request.open || !employees.has(request.requesterId) || visits.has(request.requesterId)) continue;
-    const helper = request.offers.find(offer => offer.accepted && offer.helperId !== request.requesterId
-      && employees.has(offer.helperId) && !visits.has(offer.helperId) && !hosts.has(offer.helperId));
-    if (!helper || hosts.has(request.requesterId)) continue;
-    visits.set(helper.helperId, request.requesterId);
-    hosts.add(request.requesterId);
+    if (!request.open || !employees.has(request.requesterId)
+      || visits.has(request.requesterId) || hosts.has(request.requesterId)) continue;
+    for (const offer of request.offers) {
+      const helperId = offer.helperId;
+      if (!offer.accepted || helperId === request.requesterId || !employees.has(helperId)
+        || visits.has(helperId) || hosts.has(helperId)) continue;
+      visits.set(helperId, request.requesterId);
+      hosts.add(request.requesterId);
+    }
   }
   return visits;
 }

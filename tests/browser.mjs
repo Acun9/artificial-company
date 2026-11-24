@@ -424,13 +424,23 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.getByRole('listitem').filter({ hasText: 'I can proofread the guide.' })
     .getByRole('button', { name: 'Teklifi kabul et', exact: true }).click();
   await employee.getByText('Kabul edildi', { exact: true }).waitFor();
+  await secondAccept.click();
   assert.equal((await owner.request.post('/api/office/layout', { data: { managerDeskCount: 0 } })).ok(), true);
   await helper.bringToFront();
-  await helper.getByText('Accepted', { exact: true }).waitFor();
+  await helper.getByRole('listitem').filter({ hasText: 'I can proofread the guide.' })
+    .getByText('Accepted', { exact: true }).waitFor();
 
   await employee.bringToFront();
   await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
-  await employeeOffice.getByRole('button', { name: /İpek Yılmaz.*Sam ile çalışıyor/ }).waitFor();
+  const requesterDesk = employeeOffice.getByRole('button', { name: /İpek Yılmaz.*Sam ile çalışıyor.*Casey ile çalışıyor/ });
+  await requesterDesk.waitFor();
+  assert.equal(await requesterDesk.evaluate(button => {
+    window.avatarSprites = [];
+    button.focus();
+    const paintedAvatars = window.avatarSprites.length;
+    window.avatarSprites = undefined;
+    return paintedAvatars;
+  }), 7, 'the office still paints all six employees and the owner while two helpers visit');
   await employee.getByRole('button', { name: 'Görevler', exact: true }).click();
   await employee.getByRole('button', { name: /Publish the guide/ }).click();
   await employeeDialog.getByLabel('Teslim kanıtı', { exact: true }).fill('The guide is ready.');
@@ -446,7 +456,8 @@ test('the owner and employee share the office layout and follow tasks at their d
   await owner.getByRole('button', { name: 'Help board', exact: true }).click();
   await owner.waitForFunction(context => context.isContextLost(), ownerWebGL);
   await ownerWebGL.dispose();
-  await owner.getByRole('button', { name: 'Verify contribution', exact: true }).click();
+  await owner.getByRole('listitem').filter({ hasText: 'I can proofread the guide.' })
+    .getByRole('button', { name: 'Verify contribution', exact: true }).click();
   await fillFields(ownerDialog, { 'Contribution points': '3', 'Contribution rationale': 'Found two typos.' });
   await ownerDialog.getByRole('button', { name: 'Verify contribution', exact: true }).click();
   await owner.getByText('Verified contribution · 3 points', { exact: true }).waitFor();

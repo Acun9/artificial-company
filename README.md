@@ -31,7 +31,7 @@ In the office, find Alex’s blue desk by its project color. As the task moves f
 
 The owner can set **Manager desks** to 0, 1 or 2 in **Head office**. Everyone sees the same layout within a few seconds or when they switch back to the office. With six employees, the office has seven desks before adding the manager desks, eight with one, and nine with both. Active weekly managers occupy these desks when weekly roles are enabled.
 
-An employee can request help from their task card. A colleague can offer help on the **Help board**, and the requester can accept the offer there. The project team sees the summary and offers. After approving the task, the owner can verify an accepted contribution and record points and a rationale. Each helper earns those points once per task. The requester keeps the task’s starting score.
+An employee can request help from their task card. Colleagues can offer help on the **Help board**, and the requester can accept offers there. The project team sees the summary and offers. When several available helpers are accepted on one request, their avatars gather at the requester’s desk. After approving the task, the owner can verify an accepted contribution and record points and a rationale. Each helper earns those points once per task. The requester keeps the task’s starting score.
 
 The **Performance** page shows points from approved tasks and verified contributions. Coworkers can see the points and a short category label. The task title and rationale follow the task’s existing access permissions. An employee can request a score review there, see the owner’s decision, and appeal it. Each decision and its rationale stays in the review history.
 

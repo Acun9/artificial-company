@@ -93,6 +93,19 @@ test('helping employees visit an available requester until the help is closed', 
   assert.equal(helpVisits(desks, requests).size, 0);
 });
 
+test('two accepted helpers can visit the same employee', () => {
+  const [requester, first, second, waiting] = team;
+  const desks = officeDesks([owner, ...team]);
+  const requests = [{ requesterId: requester.id, open: true, offers: [
+    { helperId: first.id, accepted: true },
+    { helperId: second.id, accepted: true },
+    { helperId: waiting.id, accepted: false },
+  ] }];
+  assert.deepEqual([...helpVisits(desks, requests)], [
+    [first.id, requester.id], [second.id, requester.id],
+  ]);
+});
+
 test('agent desks fill five spaces along the wall and recenter the second row as agents arrive', () => {
   const agents = Array.from({ length: 10 }, (_, index) => ({ id:index + 1, name:'Agent ' + (index + 1) }));
   const members = [owner, ...team];
