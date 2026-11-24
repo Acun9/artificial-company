@@ -12,7 +12,7 @@ function Resolve-PostgresBin {
 
 function Assert-LocalPostgresCluster([string]$pgBin, [int]$dbPort, [string]$clusterPath) {
     $probe = @('--host=127.0.0.1', "--port=$dbPort", '--username=ac_local', '--no-password',
-        '--dbname=postgres', '--no-psqlrc', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1',
+        '--dbname=dbname=postgres connect_timeout=5', '--no-psqlrc', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1',
         '--command=SHOW data_directory')
     $serverPath = & (Join-Path $pgBin 'psql.exe') @probe
     if ($LASTEXITCODE -ne 0 -or !$serverPath) {
