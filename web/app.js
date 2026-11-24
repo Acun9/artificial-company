@@ -413,8 +413,11 @@ function draftingAgents(snapshot) {
 
 function distinguishName(item, items, nameOf) {
   const name = nameOf(item);
-  return items.some(other => other.id !== item.id && nameOf(other) === name)
-    ? `${name} (#${item.id})` : name;
+  if (!items.some(other => other.id !== item.id && nameOf(other) === name)) return name;
+  const suffix = ` (#${item.id})`;
+  let label = name + suffix;
+  while (items.some(other => nameOf(other) === label)) label += suffix;
+  return label;
 }
 
 function namedOptions(items, nameOf, selectedId) {

@@ -603,6 +603,14 @@ test('the owner and employee share the office layout and follow tasks at their d
     await savedDrafts.selectOption({ label });
     assert.equal(await employeeDialog.locator('[data-draft-caption]').innerText(), label + ' · Teslimden alıntı');
   }
+  const collidingName = agentLabels[0];
+  const collisionAgent = await employee.request.post(`${baseURL}/api/agent-requests`, {
+    data: { name: collidingName, clientKey: randomUUID() },
+  });
+  assert.equal(collisionAgent.ok(), true);
+  await matchingAgents.nth(2).waitFor({ state: 'attached' });
+  assert.equal(new Set(await matchingAgents.allTextContents()).size, 3,
+    'an agent name may contain the same suffix as a generated label');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 
   const stateResponse = await employee.request.get(`${baseURL}/api/state`);
