@@ -38,6 +38,10 @@ try {
     if (![IO.Directory]::Exists($DataRoot)) { throw 'Start the local office with the selected DataRoot first.' }
     Assert-OutsideDirectory $DataRoot 'Choose an archive path outside DataRoot.'
     $pgBin = Resolve-PostgresBin
+    if ($Action -eq 'Restore') {
+        & (Join-Path $pgBin 'pg_restore.exe') --list $Archive | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not read the PostgreSQL archive.' }
+    }
     $connection = @('--no-password', '--host=127.0.0.1', "--port=$DbPort", '--username=ac_local')
     $env:PGPASSWORD = [IO.File]::ReadAllText($credentialPath).Trim()
     $probe = @('--dbname=postgres', '--no-psqlrc', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1', '--command=SHOW data_directory')
@@ -54,8 +58,6 @@ try {
         [IO.File]::Move($staging, $Archive)
         Write-Host "Backup saved to $Archive"
     } else {
-        & (Join-Path $pgBin 'pg_restore.exe') --list $Archive | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Could not read the PostgreSQL archive.' }
         & (Join-Path $pgBin 'createdb.exe') @connection --maintenance-db=postgres --template=template0 $Database
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the destination database. Choose an unused database name.' }
         $restore = @("--dbname=$Database", '--single-transaction', '--exit-on-error', '--no-owner', '--no-privileges', $Archive)
