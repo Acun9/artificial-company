@@ -81,17 +81,25 @@ test('sample pilot completes assistance, score appeal, private score sharing and
 
   await owner(`agent-permissions/${employeeId}`, { allowed: true });
   await employee('agent-requests', { name: 'Summary helper', clientKey: randomUUID() });
-  const [agent] = (await employee('state')).agents;
-  assert.ok([agent.id, id].every(Number.isSafeInteger));
+  await employee('agent-requests', { name: 'Second summary helper', clientKey: randomUUID() });
+  const [agent, secondAgent] = (await employee('state')).agents;
+  assert.ok([agent.id, secondAgent.id, id].every(Number.isSafeInteger));
   await employee(task + '/agent-draft', { agentId: agent.id });
+  await employee(task + '/agent-draft', { agentId: secondAgent.id });
   // Model a request for the first submission that finished after the revision's draft.
   seed(ownerUsername, `INSERT INTO ac_agent_draft
     (task_id,task_version,company_id,project_id,agent_id,requested_by,evidence_excerpt)
     VALUES (${id},1,${company.id},${project.id},${agent.id},${employeeId},'Draft ready')`);
-  const draft = (await employee(task)).agentDraft;
+  const { agentDraft: draft, agentDrafts } = await employee(task);
   assert.equal(draft.evidenceExcerpt, 'Introduction revised',
     'a late draft for an earlier submission cannot replace the current draft');
   assert.equal(draft.currentSubmission, true);
+  assert.deepEqual(agentDrafts.map(entry => [entry.agent, entry.evidenceExcerpt]), [
+    ['Second summary helper', 'Introduction revised'], ['Summary helper', 'Introduction revised'],
+  ]);
+  assert.deepEqual((await owner(task)).agentDrafts, agentDrafts);
+  await peer(task, undefined, 404);
+  await peer(task + '/agent-draft', { agentId: agent.id }, 404);
 
   await owner(offer + '/verify', { points: 3, reason: 'Corrected two errors' });
   await owner(offer + '/verify', { points: 3, reason: 'Corrected two errors' }, 409);
