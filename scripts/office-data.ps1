@@ -25,6 +25,17 @@ function Assert-OutsideDirectory([string]$root, [string]$message) {
 
 try {
     Assert-OutsideDirectory $projectRoot 'Choose an archive path outside the project directory.'
+    if ($Action -eq 'Backup') {
+        if ([IO.File]::Exists($Archive) -or [IO.Directory]::Exists($Archive)) {
+            throw 'Choose an unused archive filename.'
+        }
+        $directory = Split-Path -Parent $Archive
+        if (![IO.Directory]::Exists($directory)) { throw 'Create the archive directory first.' }
+    } else {
+        if ($Database -in @('postgres', 'template0', 'template1')) { throw 'Restore requires a new database name.' }
+        if (![IO.File]::Exists($Archive)) { throw 'Choose an existing archive file.' }
+    }
+    if (![IO.Directory]::Exists($DataRoot)) { throw 'Start the local office with the selected DataRoot first.' }
     Assert-OutsideDirectory $DataRoot 'Choose an archive path outside DataRoot.'
     $pgBin = Resolve-PostgresBin
     $connection = @('--no-password', '--host=127.0.0.1', "--port=$DbPort", '--username=ac_local')
@@ -37,20 +48,12 @@ try {
     }
 
     if ($Action -eq 'Backup') {
-        if ([IO.File]::Exists($Archive) -or [IO.Directory]::Exists($Archive)) {
-            throw 'Choose an unused archive filename.'
-        }
-        $directory = Split-Path -Parent $Archive
-        if (![IO.Directory]::Exists($directory)) { throw 'Create the archive directory first.' }
         $staging = Join-Path $directory ('.office-backup-' + [guid]::NewGuid().ToString('N') + '.tmp')
         & (Join-Path $pgBin 'pg_dump.exe') @connection "--dbname=$Database" --format=custom "--file=$staging"
         if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL could not write the backup.' }
         [IO.File]::Move($staging, $Archive)
         Write-Host "Backup saved to $Archive"
     } else {
-        if ($Database -in @('postgres', 'template0', 'template1')) {
-            throw 'Restore requires a new database name.'
-        }
         & (Join-Path $pgBin 'pg_restore.exe') --list $Archive | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Could not read the PostgreSQL archive.' }
         & (Join-Path $pgBin 'createdb.exe') @connection --maintenance-db=postgres --template=template0 $Database

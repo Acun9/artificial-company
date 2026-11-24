@@ -42,3 +42,27 @@ test('the Windows launcher keeps data outside the project directory', { skip: pr
   start(sibling + '\\');
   assert.ok(existsSync(join(sibling, 'instance.lock')));
 });
+
+test('office data commands check archive paths and target names before connecting', { skip: process.platform !== 'win32' }, t => {
+  const fixture = mkdtempSync(join(tmpdir(), 'ac-office-data-'));
+  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  const script = new URL('../scripts/office-data.ps1', import.meta.url);
+  const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const dataRoot = join(fixture, 'offline-office');
+  function run(action, archive, database) {
+    const result = spawnSync(shell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+      join(import.meta.dirname, '..', 'scripts', 'office-data.ps1'),
+      '-Action', action, '-Archive', archive, '-Database', database, '-DataRoot', dataRoot],
+    { encoding: 'utf8', timeout: 30_000 });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    return result.stdout + result.stderr;
+  }
+
+  const archive = join(fixture, 'office.dump');
+  assert.match(run('Restore', archive, 'postgres'), /Restore requires a new database name/);
+  assert.match(run('Restore', archive, 'restored_office'), /Choose an existing archive file/);
+  copyFileSync(script, archive);
+  assert.match(run('Backup', archive, 'postgres'), /Choose an unused archive filename/);
+  assert.equal(existsSync(dataRoot), false);
+});
