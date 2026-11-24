@@ -10,13 +10,14 @@ function Resolve-PostgresBin {
     throw 'PostgreSQL could not be found. Add its bin directory to PATH.'
 }
 
-function Assert-LocalPostgresCluster([string]$pgBin, [int]$dbPort, [string]$clusterPath) {
+function Assert-LocalPostgresCluster([string]$pgBin, [int]$dbPort, [string]$clusterPath,
+    [string]$database = 'postgres') {
     $probe = @('--host=127.0.0.1', "--port=$dbPort", '--username=ac_local', '--no-password',
-        '--dbname=dbname=postgres connect_timeout=5', '--no-psqlrc', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1',
+        "--dbname=dbname=$database connect_timeout=5", '--no-psqlrc', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1',
         '--command=SHOW data_directory')
     $serverPath = & (Join-Path $pgBin 'psql.exe') @probe
     if ($LASTEXITCODE -ne 0 -or !$serverPath) {
-        throw "The local PostgreSQL instance is not reachable on port $dbPort. Check DataRoot and DbPort."
+        throw "Could not connect to PostgreSQL database '$database' on port $dbPort. Check DataRoot, DbPort and Database."
     }
     if ([IO.Path]::GetFullPath($serverPath) -ine [IO.Path]::GetFullPath($clusterPath)) {
         throw 'The running PostgreSQL instance does not match DataRoot.'

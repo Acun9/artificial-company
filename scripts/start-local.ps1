@@ -88,7 +88,7 @@ try {
     $originalPgPassword = $env:PGPASSWORD
     try {
         $env:PGPASSWORD = $databasePassword
-        Assert-LocalPostgresCluster $pgBin $DbPort $clusterDir
+        Assert-LocalPostgresCluster $pgBin $DbPort $clusterDir $Database
     } finally {
         $env:PGPASSWORD = $originalPgPassword
     }
