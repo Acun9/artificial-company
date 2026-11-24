@@ -150,6 +150,12 @@ test('sample pilot completes assistance, score appeal, private score sharing and
   assert.equal((await helper(weeklyTask)).status, 'returned');
   await helper(weeklyTask + '/submit', { evidence: 'Updated links added', version: 2 });
 
+  const childRequests = `agents/${agent.id}/child-requests`;
+  const firstChild = await employee(childRequests, { name: 'First child', clientKey: randomUUID() });
+  const childApproval = { decision: 'approve', reason: 'Confirmed a separate summary task' };
+  await employee(`agent-requests/${firstChild.id}/review`, childApproval);
+  const secondChild = await employee(childRequests, { name: 'Second child', clientKey: randomUUID() });
+
   seed(ownerUsername, `UPDATE ac_weekly_trial_term SET ends_at=now() WHERE company_id=${company.id} AND seat=1`);
   await employee(weeklyTask, undefined, 404);
   const approval = { decision: 'approve', reason: 'Updated links verified', version: 3 };
@@ -158,6 +164,12 @@ test('sample pilot completes assistance, score appeal, private score sharing and
   assert.equal((await helper(weeklyTask)).status, 'approved');
   await employee('weekly-appearance', { preset: 'classic' }, 403);
   assert.equal((await owner('state')).weeklyAppearance.preset, 'evening');
+  const secondChildReview = `agent-requests/${secondChild.id}/review`;
+  await employee(secondChildReview, childApproval, 403);
+  await helper(secondChildReview, childApproval);
+  const agents = (await employee('state')).agents;
+  assert.equal(agents.filter(agent => agent.name === 'First child').length, 1);
+  assert.equal(agents.filter(agent => agent.name === 'Second child').length, 1);
   assert.equal((await helper('state')).agentControls.reviewRequests, true);
   assert.equal((await employee('state')).agentControls.reviewRequests, false);
 });
