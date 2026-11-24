@@ -599,9 +599,13 @@ test('the owner and employee share the office layout and follow tasks at their d
   await matchingDrafts.nth(1).waitFor({ state: 'attached' });
   const draftLabels = await matchingDrafts.allTextContents();
   assert.equal(new Set(draftLabels).size, 2, 'same-name drafts have distinct labels');
+  const draftSummary = employeeDialog.getByRole('status').filter({ has: employee.locator('[data-draft-excerpt]') });
+  assert.equal(await draftSummary.count(), 1, 'the selected draft is exposed as one live status');
+  await savedDrafts.focus();
   for (const label of draftLabels) {
     await savedDrafts.selectOption({ label });
-    assert.equal(await employeeDialog.locator('[data-draft-caption]').innerText(), label + ' · Teslimden alıntı');
+    assert.equal(await draftSummary.locator('[data-draft-caption]').innerText(), label + ' · Teslimden alıntı');
+    assert.equal(await savedDrafts.evaluate(select => document.activeElement === select), true);
   }
   const collidingName = agentLabels[0];
   const collisionAgent = await employee.request.post(`${baseURL}/api/agent-requests`, {

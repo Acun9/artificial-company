@@ -471,8 +471,10 @@ function taskDetail(task) {
     ${task.initialScore ? `<section class="detail-section"><h3>${t.initialPoints} · ${html(task.initialScore.points)}</h3>
       <p class="task-description">${html(task.initialScore.reason)}</p></section>` : ''}
     ${draft ? `<section class="detail-section"><h3>${t.agentDraft}</h3>${draftPicker}
-      <p data-draft-caption>${html(draftCaption(draft, savedDrafts))}</p>
-      <p class="task-description" data-draft-excerpt>${html(draft.evidenceExcerpt)}</p></section>` : ''}
+      <div role="status" aria-atomic="true">
+        <p data-draft-caption>${html(draftCaption(draft, savedDrafts))}</p>
+        <p class="task-description" data-draft-excerpt>${html(draft.evidenceExcerpt)}</p>
+      </div></section>` : ''}
     ${timeline(task)}${form}${helpForm}${draftForm}</div>`;
 }
 
