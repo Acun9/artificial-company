@@ -55,6 +55,8 @@ The launcher reuses `%LOCALAPPDATA%\ArtificialCompany\prototype-01`, including e
 
 If you set `-DataRoot`, choose a directory outside the project. It contains the database records and the password that the launcher generates for PostgreSQL.
 
+Use the same `-DataRoot` and `-DbPort` for the launcher and data commands when you work with a custom local instance. If the command reports that PostgreSQL does not match `DataRoot`, check the directory and port together before retrying.
+
 ## Back up and restore the local office
 
 With the office running, save an archive to a new file in an existing directory outside the repository and the PostgreSQL data directory. The archive contains office data and password hashes. Keep it with your private backups.
