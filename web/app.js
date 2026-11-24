@@ -440,16 +440,21 @@ function taskDetail(task) {
       ${ownAgents.map(agent => `<option value="${agent.id}">${html(agent.name)}</option>`).join('')}
     </select></label>
     ${formMessage()}<div class="modal-footer">${submit(t.createAgentDraft)}</div></form>` : '';
-  const draft = task.agentDraft;
+  const savedDrafts = task.agentDrafts ?? [];
+  const draft = savedDrafts.find(item => item.id === activeDialog?.draftId) ?? task.agentDraft;
+  const draftPicker = savedDrafts.length > 1 ? `<label class="field"><span>${t.savedDrafts}</span>
+    <select data-saved-draft>${savedDrafts.map(item =>
+      `<option value="${item.id}"${item.id === draft?.id ? ' selected' : ''}>${html(item.agent)}</option>`).join('')}
+    </select></label>` : '';
   return `${dialogHeader(task.title, state.project.name)}<div class="modal-body task-detail">
     <div class="detail-meta">${statusBadge(task.status)}<span>${icon('team')} ${html(assignee?.name)}</span><span>${icon('clock')} ${html(dueText(task.dueDate))}</span></div>
     ${formMessage()}
     ${task.description ? `<section class="detail-section"><h3>${t.description}</h3><p class="task-description">${html(task.description)}</p></section>` : ''}
     ${task.initialScore ? `<section class="detail-section"><h3>${t.initialPoints} · ${html(task.initialScore.points)}</h3>
       <p class="task-description">${html(task.initialScore.reason)}</p></section>` : ''}
-    ${draft ? `<section class="detail-section"><h3>${t.agentDraft}</h3><p>${html(draft.agent)} ·
+    ${draft ? `<section class="detail-section"><h3>${t.agentDraft}</h3>${draftPicker}<p data-draft-caption>${html(draft.agent)} ·
       ${draft.currentSubmission ? t.evidenceExcerpt : t.olderEvidenceExcerpt}</p>
-      <p class="task-description">${html(draft.evidenceExcerpt)}</p></section>` : ''}
+      <p class="task-description" data-draft-excerpt>${html(draft.evidenceExcerpt)}</p></section>` : ''}
     ${timeline(task)}${form}${helpForm}${draftForm}</div>`;
 }
 
@@ -493,7 +498,7 @@ function renderDetail(task, versionChanged) {
   const previousAgent = dialog.querySelector('select[name="agentId"]');
   const focused = document.activeElement;
   const focusableSelector = dialog.contains(focused) && [
-    '[data-language]', 'button[data-action="close"]', 'select[name="agentId"]',
+    '[data-language]', '[data-saved-draft]', 'button[data-action="close"]', 'select[name="agentId"]',
     'form[data-form="agent-draft"] button[type="submit"]',
   ].find(selector => focused.matches(selector));
   const scroll = dialog.scrollTop;
@@ -815,6 +820,15 @@ document.addEventListener('change', async event => {
   const control = event.target;
   if (working) return;
   if (control.matches('[data-language]')) changeLanguage(control);
+  if (control.matches('[data-saved-draft]') && activeDialog?.kind === 'detail') {
+    const task = state.tasks.find(item => item.id === activeDialog.id);
+    const draft = task?.agentDrafts?.find(item => String(item.id) === control.value);
+    if (draft) {
+      activeDialog.draftId = draft.id;
+      dialog.querySelector('[data-draft-caption]').textContent = `${draft.agent} · ${t.evidenceExcerpt}`;
+      dialog.querySelector('[data-draft-excerpt]').textContent = draft.evidenceExcerpt;
+    }
+  }
   if (control.matches('[data-manager-desks]') && state?.user.role === 'owner') {
     const hadFocus = control === document.activeElement;
     await mutate('office/layout', { managerDeskCount: Number(control.value) }, sync);

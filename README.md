@@ -41,7 +41,7 @@ For a local appeal trial, set `AC_TRIAL_APPEAL_REVIEWER` to a separate employee 
 
 Employees can request an agent on the **Agents** page. The company owner and active weekly managers can grant or revoke creation permission and approve or reject pending requests. Employees with creation permission can create their own agents directly. Requests from a parent agent always require their own approval. A pending or rejected request occupies no desk.
 
-An assigned agent can draft a submission summary from the task card. The local draft uses an excerpt from the latest submission and records its task version. It runs without an external service.
+An assigned agent can draft a submission summary from the task card. The local draft uses an excerpt from the latest submission and records its task version. When several agents have drafted summaries for the same submission, use **Saved drafts** on the task card to switch between them. Drafting runs without an external service.
 
 ## Weekly roles (local trial)
 

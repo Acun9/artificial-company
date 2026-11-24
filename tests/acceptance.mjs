@@ -320,7 +320,9 @@ test('granted permissions allow direct creation but every parent agent needs a s
   await owner('POST', taskPath + '/review', { decision:'return', reason:'Please revise', version:1 });
   assert.equal((await employee('GET', taskPath)).agentDraft.currentSubmission, true);
   await employee('POST', taskPath + '/submit', { evidence:'Revised submission', version:2 });
-  assert.equal((await employee('GET', taskPath)).agentDraft.currentSubmission, false);
+  const revisedTask = await employee('GET', taskPath);
+  assert.equal(revisedTask.agentDraft.currentSubmission, false);
+  assert.deepEqual(revisedTask.agentDrafts, [], 'drafts from a previous submission are not selectable');
   await employee('POST', taskPath + '/agent-draft', { agentId:parent.id });
   await owner('POST', taskPath + '/review', { decision:'approve', reason:'Revision accepted', version:3 });
   const draft = (await employee('GET', taskPath)).agentDraft;
@@ -339,6 +341,16 @@ test('granted permissions allow direct creation but every parent agent needs a s
   await other('POST', review, approval, 403);
   await Promise.all([owner('POST', review, approval), owner('POST', review, approval)]);
   assert.equal((await employee('GET', '/state')).agents.length, 2);
+  const childAgent = (await employee('GET', '/state')).agents.find(agent => agent.name === 'Child agent');
+  await employee('POST', taskPath + '/agent-draft', { agentId:childAgent.id });
+  await employee('POST', taskPath + '/agent-draft', { agentId:parent.id });
+  const currentDrafts = (await employee('GET', taskPath)).agentDrafts;
+  assert.deepEqual(currentDrafts.map(draft => [draft.agent, draft.evidenceExcerpt]), [
+    ['Child agent', 'Revised submission'], ['Parent agent', 'Revised submission'],
+  ]);
+  assert.equal(new Set(currentDrafts.map(draft => draft.id)).size, 2);
+  assert.deepEqual((await owner('GET', '/state')).tasks.find(task => task.id === taskId).agentDrafts, currentDrafts);
+  await other('GET', taskPath, undefined, 404);
   await owner('POST', '/agent-requests/' + queued.id + '/review', { decision:'reject', reason:'Duplicate work' });
   await owner('POST', permission, { allowed:false });
   const pending = await employee('POST', '/agent-requests', { name:'After revocation', clientKey:randomUUID() });

@@ -3,19 +3,24 @@ package tr.artificialcompany;
 import static tr.artificialcompany.OfficeData.*;
 import static tr.artificialcompany.OfficeFields.text;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
 class Agents {
     private final JdbcTemplate db;
+    private final NamedParameterJdbcTemplate namedDb;
     private final OfficeAccess access;
 
     Agents(JdbcTemplate db, OfficeAccess access) {
         this.db = db;
+        this.namedDb = new NamedParameterJdbcTemplate(db);
         this.access = access;
     }
 
@@ -168,6 +173,29 @@ class Agents {
 
     private static ApiFailure forbidden(String key) {
         return new ApiFailure(HttpStatus.FORBIDDEN, key);
+    }
+
+    void loadCurrentDrafts(List<Task> tasks) {
+        Map<Long, Task> withDrafts = new HashMap<>();
+        for (Task task : tasks) {
+            if (task.agentDraft() != null && task.agentDraft().currentSubmission()) withDrafts.put(task.id(), task);
+        }
+        if (withDrafts.isEmpty()) return;
+        namedDb.query("""
+                SELECT * FROM (
+                    SELECT DISTINCT ON (d.task_id, d.agent_id)
+                           d.task_id, d.id, a.name AS agent, d.task_version, d.evidence_excerpt, d.created_at
+                    FROM ac_agent_draft d JOIN ac_agent a ON a.id = d.agent_id
+                    WHERE d.task_id IN (:taskIds) AND d.task_version >= (
+                        SELECT max(version) FROM ac_event WHERE task_id = d.task_id AND status = 'submitted'
+                    )
+                    ORDER BY d.task_id, d.agent_id, d.id DESC
+                ) current_drafts ORDER BY task_id, id DESC
+                """, Map.of("taskIds", withDrafts.keySet()), row -> {
+            AgentDraft draft = new AgentDraft(row.getLong("id"), row.getString("agent"), row.getInt("task_version"),
+                    row.getString("evidence_excerpt"), row.getTimestamp("created_at").toInstant(), true);
+            withDrafts.get(row.getLong("task_id")).agentDrafts().add(draft);
+        });
     }
 
     void saveDraft(OfficeAccess.Scope scope, Task task, Long agentId, int submissionVersion, String evidence) {

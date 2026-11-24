@@ -40,7 +40,7 @@ final class OfficeData {
     record ScoreReview(long taskId, String taskTitle, InitialScore initialScore, String nextAction, List<ScoreEvent> history) {}
     record AgentDesk(long id, String name, boolean assignedToYou) {}
     record NewAgentDraft(Long agentId) {}
-    record AgentDraft(String agent, int taskVersion, String evidenceExcerpt, Instant at, boolean currentSubmission) {}
+    record AgentDraft(long id, String agent, int taskVersion, String evidenceExcerpt, Instant at, boolean currentSubmission) {}
     record NewAgentRequest(UUID clientKey, String name) {}
     record AgentRequest(long id, String name, String status, String requester, String parent, String reviewer,
                         String reviewReason) {}
@@ -59,7 +59,8 @@ final class OfficeData {
     record Named(long id, String name) {}
     record Event(String status, String actor, Instant at, String note) {}
     record Task(long id, String title, String description, long assigneeId, LocalDate dueDate,
-                String status, int version, InitialScore initialScore, AgentDraft agentDraft, List<Event> history) {}
+                String status, int version, InitialScore initialScore, AgentDraft agentDraft, List<AgentDraft> agentDrafts,
+                List<Event> history) {}
     record State(Member user, Named company, Named project, int managerDeskCount, List<Member> members, List<Task> tasks,
                  List<HelpRequest> helpRequests, List<PerformanceEntry> performance, List<ScoreReview> scoreReviews,
                  List<AgentDesk> agents, List<AgentRequest> ownAgentRequests, AgentControls agentControls,

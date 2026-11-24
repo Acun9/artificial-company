@@ -549,6 +549,17 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.getByText('İkinci özet yardımcısı · Teslimden alıntı', { exact: true }).waitFor();
   assert.equal(await draftAgent.inputValue(), selectedAgent[0],
     'the selected agent stays selected after the draft is shown');
+  await draftAgent.selectOption({ label: 'Özet yardımcısı' });
+  await createDraft.click();
+  await employeeDialog.getByText('Özet yardımcısı · Teslimden alıntı', { exact: true }).waitFor();
+  const savedDrafts = employeeDialog.getByRole('combobox', { name: 'Kayıtlı taslaklar', exact: true });
+  await savedDrafts.selectOption({ label: 'İkinci özet yardımcısı' });
+  await employeeDialog.getByText('İkinci özet yardımcısı · Teslimden alıntı', { exact: true }).waitFor();
+  await employeeDialog.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+  await employeeDialog.getByText('İkinci özet yardımcısı · Submission excerpt', { exact: true }).waitFor();
+  await employeeDialog.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
+  await savedDrafts.selectOption({ label: 'Özet yardımcısı' });
+  await employeeDialog.getByText('Özet yardımcısı · Teslimden alıntı', { exact: true }).waitFor();
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 
   const stateResponse = await employee.request.get(`${baseURL}/api/state`);
@@ -620,7 +631,7 @@ test('the owner and employee share the office layout and follow tasks at their d
       const approvedTask = snapshot.tasks.find(task => task.title === title);
       const colleague = snapshot.members.find(member => member.name === team[0]);
       snapshot.tasks.push({ ...approvedTask, id: -1, title: taskForWeeklyReview, assigneeId: colleague.id,
-        status: 'submitted', version: 3, agentDraft: null, history: approvedTask.history.slice(0, -1) });
+        status: 'submitted', version: 3, agentDraft: null, agentDrafts: [], history: approvedTask.history.slice(0, -1) });
     }
     await route.fulfill({ response, json: snapshot });
   });

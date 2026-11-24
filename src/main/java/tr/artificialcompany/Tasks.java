@@ -53,8 +53,10 @@ class Tasks {
                 scope.company().id(), scope.project().id());
         List<WeeklyRole> weeklyRoles = access.weeklyRoles(scope);
         boolean weeklyReviewer = weeklyRoles.stream().anyMatch(role -> role.memberId() == userId);
+        List<Task> tasks = visibleTasks(scope, null, weeklyReviewer);
+        agents.loadCurrentDrafts(tasks);
         return new State(scope.user(), scope.company(), scope.project(), scope.managerDeskCount(),
-                members, visibleTasks(scope, null, weeklyReviewer), help.list(scope), performance.list(scope),
+                members, tasks, help.list(scope), performance.list(scope),
                 scoreReviews.list(scope), agents.desks(scope), agents.ownRequests(scope), agents.controls(scope), weeklyRoles,
                 access.candidacy(scope), access.weeklyRanking(scope), weeklySelection.appearance(scope, weeklyRoles));
     }
@@ -62,21 +64,23 @@ class Tasks {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Task get(long userId, long taskId) {
         Scope scope = access.forUser(userId);
-        return visibleTasks(scope, taskId, access.hasActiveWeeklyRole(scope)).stream().findFirst()
+        List<Task> tasks = visibleTasks(scope, taskId, access.hasActiveWeeklyRole(scope));
+        agents.loadCurrentDrafts(tasks);
+        return tasks.stream().findFirst()
                 .orElseThrow(ApiFailure::taskMissing);
     }
 
     private List<Task> visibleTasks(Scope scope, Long taskId, boolean weeklyReviewer) {
         String sql = """
                 SELECT t.id, t.title, t.description, t.assignee_id, t.due_date, t.status, t.version,
-                       t.initial_points, t.score_reason, draft.agent, draft.task_version AS draft_version,
+                       t.initial_points, t.score_reason, draft.id AS draft_id, draft.agent, draft.task_version AS draft_version,
                        draft.evidence_excerpt, draft.created_at AS draft_created_at, draft.current_submission,
                        e.status AS event_status, e.recorded_at, e.note, actor.name AS actor
                 FROM ac_task t
                 JOIN ac_event e ON e.task_id = t.id
                 JOIN ac_member actor ON actor.id = e.actor_id
                 LEFT JOIN LATERAL (
-                    SELECT a.name AS agent, d.task_version, d.evidence_excerpt, d.created_at,
+                    SELECT d.id, a.name AS agent, d.task_version, d.evidence_excerpt, d.created_at,
                            d.task_version >= (SELECT max(version) FROM ac_event
                                WHERE task_id = t.id AND status = 'submitted') AS current_submission
                     FROM ac_agent_draft d JOIN ac_agent a ON a.id = d.agent_id
@@ -103,12 +107,12 @@ class Tasks {
                 Integer points = rs.getObject("initial_points", Integer.class);
                 InitialScore score = points == null ? null : new InitialScore(points, rs.getString("score_reason"));
                 String agent = rs.getString("agent");
-                AgentDraft draft = agent == null ? null : new AgentDraft(agent, rs.getInt("draft_version"),
+                AgentDraft draft = agent == null ? null : new AgentDraft(rs.getLong("draft_id"), agent, rs.getInt("draft_version"),
                         rs.getString("evidence_excerpt"), rs.getTimestamp("draft_created_at").toInstant(),
                         rs.getBoolean("current_submission"));
                 current = new Task(id, rs.getString("title"), rs.getString("description"), rs.getLong("assignee_id"),
                         rs.getObject("due_date", LocalDate.class), rs.getString("status"),
-                        rs.getInt("version"), score, draft, new ArrayList<>());
+                        rs.getInt("version"), score, draft, new ArrayList<>(), new ArrayList<>());
                 tasks.add(current);
             }
             current.history().add(new Event(rs.getString("event_status"), rs.getString("actor"),
