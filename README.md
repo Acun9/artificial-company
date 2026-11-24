@@ -67,6 +67,8 @@ To check recovery, stop the source office and start a separate local instance wi
 
 If the backup file or restore database already exists, the command stops and leaves it in place. Choose an unused filename or database name before retrying.
 
+If the restore fails after creating the destination database, PostgreSQL rolls back the imported changes and leaves the new database in place. Retry with a readable archive and another unused database name.
+
 ```powershell
 .\Start.cmd -Port 18082 -DbPort 55434 -DataRoot "$env:LOCALAPPDATA\ArtificialCompany\recovery-test"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\office-data.ps1 -Action Restore -Archive "C:\OfficeBackups\office.dump" -DbPort 55434 -DataRoot "$env:LOCALAPPDATA\ArtificialCompany\recovery-test" -Database restored_office

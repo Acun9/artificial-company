@@ -65,7 +65,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the destination database. Choose an unused database name.' }
         $restore = @("--dbname=$Database", '--single-transaction', '--exit-on-error', '--no-owner', '--no-privileges', $Archive)
         & (Join-Path $pgBin 'pg_restore.exe') @connection @restore
-        if ($LASTEXITCODE -ne 0) { throw "Restore failed and its changes were rolled back in the new database $Database." }
+        if ($LASTEXITCODE -ne 0) {
+            throw "Restore failed and its changes were rolled back. The new database '$Database' still exists. Retry with a readable archive and an unused database name."
+        }
         Write-Host "Backup restored into new database $Database"
     }
 } catch {
