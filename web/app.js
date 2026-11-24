@@ -411,6 +411,15 @@ function draftingAgents(snapshot) {
   return snapshot.agents.filter(agent => agent.assignedToYou);
 }
 
+function namedOptions(items, nameOf, selectedId) {
+  return items.map(item => {
+    const name = nameOf(item);
+    const label = items.some(other => other.id !== item.id && nameOf(other) === name)
+      ? `${name} (#${item.id})` : name;
+    return `<option value="${item.id}"${item.id === selectedId ? ' selected' : ''}>${html(label)}</option>`;
+  }).join('');
+}
+
 function taskDetail(task) {
   const assignee = state.members.find(member => member.id === task.assigneeId);
   const canSubmit = state.user.role === 'employee' && task.assigneeId === state.user.id && ['assigned', 'returned'].includes(task.status);
@@ -437,15 +446,13 @@ function taskDetail(task) {
     && ownAgents.length && task.history.some(event => event.status === 'submitted');
   const draftForm = canDraft ? `<form class="form-stack detail-action" data-form="agent-draft">
     <label class="field"><span>${t.draftAgent}</span><select name="agentId" required>
-      ${ownAgents.map(agent => `<option value="${agent.id}">${html(agent.name)}</option>`).join('')}
+      ${namedOptions(ownAgents, agent => agent.name)}
     </select></label>
     ${formMessage()}<div class="modal-footer">${submit(t.createAgentDraft)}</div></form>` : '';
   const savedDrafts = task.agentDrafts ?? [];
   const draft = savedDrafts.find(item => item.id === activeDialog?.draftId) ?? task.agentDraft;
   const draftPicker = savedDrafts.length > 1 ? `<label class="field"><span>${t.savedDrafts}</span>
-    <select data-saved-draft>${savedDrafts.map(item =>
-      `<option value="${item.id}"${item.id === draft?.id ? ' selected' : ''}>${html(item.agent)}</option>`).join('')}
-    </select></label>` : '';
+    <select data-saved-draft>${namedOptions(savedDrafts, item => item.agent, draft?.id)}</select></label>` : '';
   return `${dialogHeader(task.title, state.project.name)}<div class="modal-body task-detail">
     <div class="detail-meta">${statusBadge(task.status)}<span>${icon('team')} ${html(assignee?.name)}</span><span>${icon('clock')} ${html(dueText(task.dueDate))}</span></div>
     ${formMessage()}

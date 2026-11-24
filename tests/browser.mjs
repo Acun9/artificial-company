@@ -585,6 +585,19 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
   await savedDrafts.selectOption({ label: 'Özet yardımcısı' });
   await employeeDialog.getByText('Özet yardımcısı · Teslimden alıntı', { exact: true }).waitFor();
+  const sameNameAgent = await employee.request.post(`${baseURL}/api/agent-requests`, {
+    data: { name: 'Özet yardımcısı', clientKey: randomUUID() },
+  });
+  assert.equal(sameNameAgent.ok(), true);
+  const matchingAgents = draftAgent.getByRole('option', { name: /^Özet yardımcısı/ });
+  await matchingAgents.nth(1).waitFor({ state: 'attached' });
+  const agentLabels = await matchingAgents.allTextContents();
+  assert.equal(new Set(agentLabels).size, 2, 'same-name agents have distinct labels');
+  await draftAgent.selectOption({ label: agentLabels[1] });
+  await createDraft.click();
+  const matchingDrafts = savedDrafts.getByRole('option', { name: /^Özet yardımcısı/ });
+  await matchingDrafts.nth(1).waitFor({ state: 'attached' });
+  assert.equal(new Set(await matchingDrafts.allTextContents()).size, 2, 'same-name drafts have distinct labels');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 
   const stateResponse = await employee.request.get(`${baseURL}/api/state`);
