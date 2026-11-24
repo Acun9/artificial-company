@@ -41,6 +41,8 @@ test('the Windows launcher keeps data outside the project directory', { skip: pr
   const sibling = project + '-data';
   start(sibling + '\\');
   assert.ok(existsSync(join(sibling, 'instance.lock')));
+  writeFileSync(join(sibling, 'db-password'), '   ');
+  assert.match(start(sibling), /The local PostgreSQL password file is empty/);
 });
 
 test('office data commands check archive paths and target names before connecting', { skip: process.platform !== 'win32' }, t => {

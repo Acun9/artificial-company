@@ -39,6 +39,14 @@ try {
         throw "Another session is using this data directory. Check the open window and http://127.0.0.1:$Port."
     }
 
+    $databasePassword = $null
+    if (Test-Path -LiteralPath $credentialPath) {
+        $databasePassword = [IO.File]::ReadAllText($credentialPath).Trim()
+        if (!$databasePassword) { throw 'The local PostgreSQL password file is empty. Check the selected DataRoot.' }
+    } elseif (Test-Path -LiteralPath (Join-Path $clusterDir 'PG_VERSION')) {
+        throw "The existing database is missing its db-password file in $DataRoot."
+    }
+
     $pgBin = Resolve-PostgresBin
     $pgCtl = Join-Path $pgBin 'pg_ctl.exe'
     foreach ($tool in 'java.exe','mvn.cmd','npm.cmd') { Assert-Tool $tool }
@@ -58,14 +66,12 @@ try {
     & mvn.cmd -ntp -q package -DskipTests
     Assert-Exit 'Could not build the server'
 
-    if (!(Test-Path -LiteralPath $credentialPath)) {
-        if (Test-Path -LiteralPath (Join-Path $clusterDir 'PG_VERSION')) {
-            throw "The existing database is missing its db-password file in $DataRoot."
-        }
+    if (!$databasePassword) {
         $bytes = New-Object byte[] 32
         $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
         try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-        [IO.File]::WriteAllText($credentialPath, [Convert]::ToBase64String($bytes))
+        $databasePassword = [Convert]::ToBase64String($bytes)
+        [IO.File]::WriteAllText($credentialPath, $databasePassword)
     }
     if (!(Test-Path -LiteralPath (Join-Path $clusterDir 'PG_VERSION'))) {
         & (Join-Path $pgBin 'initdb.exe') -D $clusterDir -U ac_local --encoding=UTF8 --locale=C --auth=scram-sha-256 "--pwfile=$credentialPath"
@@ -82,7 +88,7 @@ try {
     $env:AC_PORT = "$Port"
     $env:AC_DB_URL = "jdbc:postgresql://127.0.0.1:${DbPort}/$Database"
     $env:AC_DB_USER = 'ac_local'
-    $env:AC_DB_PASSWORD = [IO.File]::ReadAllText($credentialPath).Trim()
+    $env:AC_DB_PASSWORD = $databasePassword
     Write-Host ""
     Write-Host "Artificial Company 0.5  |  http://127.0.0.1:$Port"
     Write-Host 'When you see "Started ArtificialCompanyApplication", open the address above in your browser.'
