@@ -44,9 +44,11 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not read the PostgreSQL archive.' }
     }
     if (![IO.File]::Exists($credentialPath)) { throw 'Start the local office with the selected DataRoot first.' }
+    $databasePassword = [IO.File]::ReadAllText($credentialPath).Trim()
+    if (!$databasePassword) { throw 'The local PostgreSQL password file is empty. Check the selected DataRoot.' }
     if (!$pgBin) { $pgBin = Resolve-PostgresBin }
     $connection = @('--no-password', '--host=127.0.0.1', "--port=$DbPort", '--username=ac_local')
-    $env:PGPASSWORD = [IO.File]::ReadAllText($credentialPath).Trim()
+    $env:PGPASSWORD = $databasePassword
     $probe = @('--dbname=postgres', '--no-psqlrc', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1', '--command=SHOW data_directory')
     $serverPath = & (Join-Path $pgBin 'psql.exe') @connection @probe
     if ($LASTEXITCODE -ne 0 -or !$serverPath) { throw 'Start the local office on the selected database port first.' }

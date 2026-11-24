@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -52,7 +52,7 @@ test('office data commands check archive paths and target names before connectin
   function run(action, archive, database) {
     const result = spawnSync(shell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
       join(import.meta.dirname, '..', 'scripts', 'office-data.ps1'),
-      '-Action', action, '-Archive', archive, '-Database', database, '-DataRoot', dataRoot],
+      '-Action', action, '-Archive', archive, '-Database', database, '-DataRoot', dataRoot, '-DbPort', '65421'],
     { encoding: 'utf8', timeout: 30_000 });
     if (result.error) throw result.error;
     assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -68,5 +68,7 @@ test('office data commands check archive paths and target names before connectin
   mkdirSync(dataRoot);
   const freshArchive = join(fixture, 'fresh.dump');
   assert.match(run('Backup', freshArchive, 'postgres'), /Start the local office with the selected DataRoot first/);
+  writeFileSync(join(dataRoot, 'db-password'), '   ');
+  assert.match(run('Backup', freshArchive, 'postgres'), /The local PostgreSQL password file is empty/);
   assert.equal(existsSync(freshArchive), false);
 });
