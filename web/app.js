@@ -818,8 +818,6 @@ function changeLanguage(control) {
 
 document.addEventListener('change', async event => {
   const control = event.target;
-  if (working) return;
-  if (control.matches('[data-language]')) changeLanguage(control);
   if (control.matches('[data-saved-draft]') && activeDialog?.kind === 'detail') {
     const task = state.tasks.find(item => item.id === activeDialog.id);
     const draft = task?.agentDrafts?.find(item => String(item.id) === control.value);
@@ -828,7 +826,10 @@ document.addEventListener('change', async event => {
       dialog.querySelector('[data-draft-caption]').textContent = `${draft.agent} · ${t.evidenceExcerpt}`;
       dialog.querySelector('[data-draft-excerpt]').textContent = draft.evidenceExcerpt;
     }
+    return;
   }
+  if (working) return;
+  if (control.matches('[data-language]')) changeLanguage(control);
   if (control.matches('[data-manager-desks]') && state?.user.role === 'owner') {
     const hadFocus = control === document.activeElement;
     await mutate('office/layout', { managerDeskCount: Number(control.value) }, sync);

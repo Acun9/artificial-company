@@ -564,7 +564,21 @@ test('the owner and employee share the office layout and follow tasks at their d
   await createDraft.click();
   await employeeDialog.getByText('Özet yardımcısı · Teslimden alıntı', { exact: true }).waitFor();
   const savedDrafts = employeeDialog.getByRole('combobox', { name: 'Kayıtlı taslaklar', exact: true });
-  await savedDrafts.selectOption({ label: 'İkinci özet yardımcısı' });
+  let releaseDraftRequest;
+  const heldDraftRequest = new Promise(resolve => { releaseDraftRequest = resolve; });
+  await employee.route('**/api/tasks/*/agent-draft', async route => {
+    await heldDraftRequest;
+    await route.continue();
+  }, { times: 1 });
+  await createDraft.click();
+  try {
+    await employeeDialog.locator('form[data-form="agent-draft"] button[type="submit"]:disabled').waitFor();
+    await savedDrafts.selectOption({ label: 'İkinci özet yardımcısı' });
+    assert.equal(await employeeDialog.getByText('İkinci özet yardımcısı · Teslimden alıntı', { exact: true }).count(), 1,
+      'saved drafts can be read while another draft request is pending');
+  } finally {
+    releaseDraftRequest();
+  }
   await employeeDialog.getByText('İkinci özet yardımcısı · Teslimden alıntı', { exact: true }).waitFor();
   await employeeDialog.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
   await employeeDialog.getByText('İkinci özet yardımcısı · Submission excerpt', { exact: true }).waitFor();
