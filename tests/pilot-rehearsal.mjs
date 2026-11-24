@@ -85,7 +85,10 @@ test('sample pilot completes assistance, score appeal, private score sharing and
   const [agent, secondAgent] = (await employee('state')).agents;
   assert.ok([agent.id, secondAgent.id, id].every(Number.isSafeInteger));
   await employee(task + '/agent-draft', { agentId: agent.id });
-  await employee(task + '/agent-draft', { agentId: secondAgent.id });
+  // Older builds could save a draft against the approval event for the same submission.
+  seed(ownerUsername, `INSERT INTO ac_agent_draft
+    (task_id,task_version,company_id,project_id,agent_id,requested_by,evidence_excerpt)
+    VALUES (${id},4,${company.id},${project.id},${secondAgent.id},${employeeId},'Introduction revised')`);
   // Model a request for the first submission that finished after the revision's draft.
   seed(ownerUsername, `INSERT INTO ac_agent_draft
     (task_id,task_version,company_id,project_id,agent_id,requested_by,evidence_excerpt)
@@ -97,6 +100,15 @@ test('sample pilot completes assistance, score appeal, private score sharing and
   assert.deepEqual(agentDrafts.map(entry => [entry.agent, entry.evidenceExcerpt]), [
     ['Second summary helper', 'Introduction revised'], ['Summary helper', 'Introduction revised'],
   ]);
+  assert.equal(draft.taskVersion, 4);
+  await employee(task + '/agent-draft', { agentId: secondAgent.id });
+  assert.deepEqual((await employee(task)).agentDrafts, agentDrafts,
+    'retrying a legacy draft preserves the original entry');
+  seed(ownerUsername, `DO $$ BEGIN
+    IF (SELECT count(*) FROM ac_agent_draft WHERE task_id = ${id} AND agent_id = ${secondAgent.id}) <> 1 THEN
+      RAISE EXCEPTION 'Retrying a legacy draft created a duplicate';
+    END IF;
+    END $$;`);
   assert.deepEqual((await owner(task)).agentDrafts, agentDrafts);
   await peer(task, undefined, 404);
   await peer(task + '/agent-draft', { agentId: agent.id }, 404);
