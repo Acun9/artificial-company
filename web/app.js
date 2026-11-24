@@ -543,8 +543,8 @@ function renderDetail(task, versionChanged) {
     }
     if (previous === focused) {
       updated.focus({ preventScroll: true });
-      updated.setSelectionRange(previous.selectionStart, previous.selectionEnd);
     }
+    updated.setSelectionRange(previous.selectionStart, previous.selectionEnd, previous.selectionDirection);
   }
   const updatedAgent = dialog.querySelector('select[name="agentId"]');
   if (previousAgent && updatedAgent
