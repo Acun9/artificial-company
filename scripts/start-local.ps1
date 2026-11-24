@@ -85,6 +85,14 @@ try {
         $startedDb = $true
     } else { Assert-Exit 'Could not read the local database status' }
 
+    $originalPgPassword = $env:PGPASSWORD
+    try {
+        $env:PGPASSWORD = $databasePassword
+        Assert-LocalPostgresCluster $pgBin $DbPort $clusterDir
+    } finally {
+        $env:PGPASSWORD = $originalPgPassword
+    }
+
     $env:AC_PORT = "$Port"
     $env:AC_DB_URL = "jdbc:postgresql://127.0.0.1:${DbPort}/$Database"
     $env:AC_DB_USER = 'ac_local'

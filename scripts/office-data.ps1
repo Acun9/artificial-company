@@ -49,12 +49,7 @@ try {
     if (!$pgBin) { $pgBin = Resolve-PostgresBin }
     $connection = @('--no-password', '--host=127.0.0.1', "--port=$DbPort", '--username=ac_local')
     $env:PGPASSWORD = $databasePassword
-    $probe = @('--dbname=postgres', '--no-psqlrc', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1', '--command=SHOW data_directory')
-    $serverPath = & (Join-Path $pgBin 'psql.exe') @connection @probe
-    if ($LASTEXITCODE -ne 0 -or !$serverPath) { throw 'Start the local office on the selected database port first.' }
-    if ([IO.Path]::GetFullPath($serverPath) -ine [IO.Path]::GetFullPath($clusterPath)) {
-        throw 'The running PostgreSQL instance does not match DataRoot.'
-    }
+    Assert-LocalPostgresCluster $pgBin $DbPort $clusterPath
 
     if ($Action -eq 'Backup') {
         $staging = Join-Path $directory ('.office-backup-' + [guid]::NewGuid().ToString('N') + '.tmp')
