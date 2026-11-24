@@ -635,8 +635,14 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.getByRole('button', { name: new RegExp(revisionTitle) }).click();
   await employeeDialog.locator('.detail-meta').getByText('Geri gönderildi', { exact: true }).waitFor();
   const revisionEvidence = employeeDialog.getByLabel('Teslim kanıtı', { exact: true });
-  await revisionEvidence.fill('Announcement with revised wording');
-  await revisionEvidence.evaluate(area => area.setSelectionRange(0, 12, 'backward'));
+  const revisedEvidenceText = Array.from({ length: 18 }, (_, index) => `Announcement revision ${index + 1}`).join('\n');
+  await revisionEvidence.fill(revisedEvidenceText);
+  const evidenceScroll = await revisionEvidence.evaluate(area => {
+    area.setSelectionRange(0, 12, 'backward');
+    area.scrollTop = 90;
+    return area.scrollTop;
+  });
+  assert.ok(evidenceScroll > 0);
   const dialogLanguage = employeeDialog.getByRole('combobox', { name: 'Dil', exact: true });
   await dialogLanguage.focus();
   const newAgentName = 'Duyuru yardımcısı';
@@ -646,7 +652,9 @@ test('the owner and employee share the office layout and follow tasks at their d
   await draftAgent.getByRole('option', { name: newAgentName, exact: true }).waitFor({ state: 'attached' });
   assert.equal(await dialogLanguage.evaluate(select => select === document.activeElement), true,
     'refreshing the task card keeps keyboard focus on its language selector');
-  assert.equal(await revisionEvidence.inputValue(), 'Announcement with revised wording');
+  assert.equal(await revisionEvidence.inputValue(), revisedEvidenceText);
+  assert.equal(await revisionEvidence.evaluate(area => area.scrollTop), evidenceScroll,
+    'background refresh preserves the viewport inside the submission field');
   assert.deepEqual(await revisionEvidence.evaluate(area =>
     [area.selectionStart, area.selectionEnd, area.selectionDirection]), [0, 12, 'backward'],
     'background refresh keeps the selection in the unfinished submission');

@@ -513,7 +513,8 @@ function agentReviewDialog(details) {
 }
 
 function renderDetail(task, versionChanged) {
-  const drafts = new Map(Array.from(dialog.querySelectorAll('textarea'), area => [area.name, area]));
+  const drafts = new Map(Array.from(dialog.querySelectorAll('textarea'), area =>
+    [area.name, { area, scrollTop: area.scrollTop, scrollLeft: area.scrollLeft }]));
   const previousAlert = dialog.querySelector('.task-detail > .form-message:not([hidden])');
   const previousAgent = dialog.querySelector('select[name="agentId"]');
   const focused = document.activeElement;
@@ -529,8 +530,9 @@ function renderDetail(task, versionChanged) {
     alert.hidden = false;
   }
   for (const updated of dialog.querySelectorAll('textarea')) {
-    const previous = drafts.get(updated.name);
-    if (!previous) continue;
+    const draft = drafts.get(updated.name);
+    if (!draft) continue;
+    const { area: previous, scrollTop, scrollLeft } = draft;
     if (previous.value) {
       updated.value = previous.value;
       const previousWarning = previous.form.querySelector('.form-message[data-message-key="taskUpdated"]:not([hidden])');
@@ -545,6 +547,8 @@ function renderDetail(task, versionChanged) {
       updated.focus({ preventScroll: true });
     }
     updated.setSelectionRange(previous.selectionStart, previous.selectionEnd, previous.selectionDirection);
+    updated.scrollTop = scrollTop;
+    updated.scrollLeft = scrollLeft;
   }
   const updatedAgent = dialog.querySelector('select[name="agentId"]');
   if (previousAgent && updatedAgent
