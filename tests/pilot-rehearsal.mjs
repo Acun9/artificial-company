@@ -136,7 +136,26 @@ test('sample pilot completes assistance, score appeal, private score sharing and
   assert.equal((await owner('state')).weeklyAppearance.preset, 'garden');
   await helper('weekly-appearance', { preset: 'evening' });
   assert.equal((await owner('state')).weeklyAppearance.preset, 'garden');
+
+  const { id: weeklyTaskId } = await owner('tasks', {
+    title: 'Check the onboarding links', assigneeId: helperId, dueDate: '2027-01-15',
+  });
+  const weeklyTask = 'tasks/' + weeklyTaskId;
+  await employee(weeklyTask, undefined, 404);
+  await helper(weeklyTask + '/submit', { evidence: 'Links checked', version: 0 });
+  assert.equal((await employee(weeklyTask)).status, 'submitted');
+  const returnNotes = { decision: 'return', reason: 'Include updated links', version: 1 };
+  await helper(weeklyTask + '/review', returnNotes, 403);
+  await employee(weeklyTask + '/review', returnNotes);
+  assert.equal((await helper(weeklyTask)).status, 'returned');
+  await helper(weeklyTask + '/submit', { evidence: 'Updated links added', version: 2 });
+
   seed(ownerUsername, `UPDATE ac_weekly_trial_term SET ends_at=now() WHERE company_id=${company.id} AND seat=1`);
+  await employee(weeklyTask, undefined, 404);
+  const approval = { decision: 'approve', reason: 'Updated links verified', version: 3 };
+  await employee(weeklyTask + '/review', approval, 403);
+  await owner(weeklyTask + '/review', approval);
+  assert.equal((await helper(weeklyTask)).status, 'approved');
   await employee('weekly-appearance', { preset: 'classic' }, 403);
   assert.equal((await owner('state')).weeklyAppearance.preset, 'evening');
   assert.equal((await helper('state')).agentControls.reviewRequests, true);
