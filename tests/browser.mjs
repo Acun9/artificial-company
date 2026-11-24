@@ -597,7 +597,12 @@ test('the owner and employee share the office layout and follow tasks at their d
   await createDraft.click();
   const matchingDrafts = savedDrafts.getByRole('option', { name: /^Özet yardımcısı/ });
   await matchingDrafts.nth(1).waitFor({ state: 'attached' });
-  assert.equal(new Set(await matchingDrafts.allTextContents()).size, 2, 'same-name drafts have distinct labels');
+  const draftLabels = await matchingDrafts.allTextContents();
+  assert.equal(new Set(draftLabels).size, 2, 'same-name drafts have distinct labels');
+  for (const label of draftLabels) {
+    await savedDrafts.selectOption({ label });
+    assert.equal(await employeeDialog.locator('[data-draft-caption]').innerText(), label + ' · Teslimden alıntı');
+  }
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 
   const stateResponse = await employee.request.get(`${baseURL}/api/state`);

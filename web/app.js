@@ -411,13 +411,21 @@ function draftingAgents(snapshot) {
   return snapshot.agents.filter(agent => agent.assignedToYou);
 }
 
+function distinguishName(item, items, nameOf) {
+  const name = nameOf(item);
+  return items.some(other => other.id !== item.id && nameOf(other) === name)
+    ? `${name} (#${item.id})` : name;
+}
+
 function namedOptions(items, nameOf, selectedId) {
-  return items.map(item => {
-    const name = nameOf(item);
-    const label = items.some(other => other.id !== item.id && nameOf(other) === name)
-      ? `${name} (#${item.id})` : name;
-    return `<option value="${item.id}"${item.id === selectedId ? ' selected' : ''}>${html(label)}</option>`;
-  }).join('');
+  return items.map(item =>
+    `<option value="${item.id}"${item.id === selectedId ? ' selected' : ''}>${html(distinguishName(item, items, nameOf))}</option>`
+  ).join('');
+}
+
+function draftCaption(draft, savedDrafts) {
+  const name = distinguishName(draft, savedDrafts, item => item.agent);
+  return `${name} · ${draft.currentSubmission ? t.evidenceExcerpt : t.olderEvidenceExcerpt}`;
 }
 
 function taskDetail(task) {
@@ -459,8 +467,8 @@ function taskDetail(task) {
     ${task.description ? `<section class="detail-section"><h3>${t.description}</h3><p class="task-description">${html(task.description)}</p></section>` : ''}
     ${task.initialScore ? `<section class="detail-section"><h3>${t.initialPoints} · ${html(task.initialScore.points)}</h3>
       <p class="task-description">${html(task.initialScore.reason)}</p></section>` : ''}
-    ${draft ? `<section class="detail-section"><h3>${t.agentDraft}</h3>${draftPicker}<p data-draft-caption>${html(draft.agent)} ·
-      ${draft.currentSubmission ? t.evidenceExcerpt : t.olderEvidenceExcerpt}</p>
+    ${draft ? `<section class="detail-section"><h3>${t.agentDraft}</h3>${draftPicker}
+      <p data-draft-caption>${html(draftCaption(draft, savedDrafts))}</p>
       <p class="task-description" data-draft-excerpt>${html(draft.evidenceExcerpt)}</p></section>` : ''}
     ${timeline(task)}${form}${helpForm}${draftForm}</div>`;
 }
@@ -830,7 +838,7 @@ document.addEventListener('change', async event => {
     const draft = task?.agentDrafts?.find(item => String(item.id) === control.value);
     if (draft) {
       activeDialog.draftId = draft.id;
-      dialog.querySelector('[data-draft-caption]').textContent = `${draft.agent} · ${t.evidenceExcerpt}`;
+      dialog.querySelector('[data-draft-caption]').textContent = draftCaption(draft, task.agentDrafts);
       dialog.querySelector('[data-draft-excerpt]').textContent = draft.evidenceExcerpt;
     }
     return;
