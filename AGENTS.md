@@ -2,9 +2,15 @@
 
 ## Start each task
 
-Read the README and the tests for the workflow you are changing. In the project owner's checkout, also read the local `.local/PROJE_KARARLARI.md` decision record before starting every task. Identify the decisions and open questions affected by the request. Public checkouts can use the documented behavior and acceptance tests without access to the owner's notes.
+Use Superpowers skills when they are relevant to the task.
 
-In the project owner's checkout, read `.local/DEVIR.md` at the start of each task when it exists. Use it to pick up pending work and verify its status against the current working copy. Keep the handoff note under the Git-ignored `.local/` directory and out of Git. If the note is absent, continue with the README, available decisions, and relevant tests.
+Read the README sections and tests relevant to the workflow you are changing. Public checkouts can use the documented behavior and acceptance tests.
+
+When you need to locate code, callers, or tests, query Graphify first and request compact results. Read only the relevant local sections. If the index is stale, incomplete, or unavailable, or local edits affect the answer, use a targeted local search.
+
+In the owner's checkout, read the introduction of `.local/PROJE_KARARLARI.md` (up to the first numbered section) for the shared rules and current priority. Search its headings and keywords, then read the decisions, open questions and acceptance criteria relevant to the task. Consult decision history when you need the reason for a rule or the rule it replaced.
+
+Read the short `.local/DEVIR.md` handoff if present and verify pending work against the current checkout. When updating it, replace stale status with the current state, pending work and next step. Keep historical detail in a linked archive under the Git-ignored `.local/` directory and open it only when the task needs it.
 
 If a request conflicts with an existing decision, determine whether the owner explicitly changed the rule. If the choice is unclear, ask about that specific conflict and continue any independent work.
 
