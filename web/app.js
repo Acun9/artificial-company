@@ -382,7 +382,7 @@ function memberDialog() {
     ${formMessage()}${formFooter(t.employeeSubmit)}</form>`;
 }
 
-function taskDialog() {
+function taskDialog(assigneeId) {
   const employees = state.members.filter(member => member.role === 'employee');
   return `${dialogHeader(t.createTask, state.project.name)}
     <form class="modal-body form-stack" data-form="task">
@@ -391,7 +391,7 @@ function taskDialog() {
       ${field('initialPoints', t.initialPoints, 'number', 'min="1" max="2147483647" step="1"')}
       ${longField('scoreReason', t.scoreReason, '')}
       <div class="form-grid two"><label class="field"><span>${t.assignee}</span><select name="assigneeId" required>
-        ${employees.map(member => `<option value="${html(member.id)}">${html(member.name)}</option>`).join('')}
+        ${employees.map(member => `<option value="${html(member.id)}" ${member.id === assigneeId ? 'selected' : ''}>${html(member.name)}</option>`).join('')}
       </select></label>${field('dueDate', t.dueDate, 'date')}</div>
       ${formMessage()}${formFooter(t.taskSubmit)}</form>`;
 }
@@ -570,7 +570,7 @@ function renderDetail(task, versionChanged) {
 
 function renderDialog(details) {
   const task = details.kind === 'detail' ? state.tasks.find(item => item.id === details.id) : null;
-  dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog()
+  dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog(details.assigneeId)
     : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}${button('logout', t.signOut, 'logout', 'secondary')}`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
     : details.kind === 'score-action' ? scoreDialog(details)
@@ -956,6 +956,11 @@ document.addEventListener('click', event => {
     case 'personal-settings':
       openDialog({ kind: 'personal-settings' }, target);
       break;
+    case 'assign-task': {
+      const assignee = state.members.find(member => member.role === 'employee' && String(member.id) === target.dataset.assigneeId);
+      if (state.user.role === 'owner' && assignee) openDialog({ kind: 'task', assigneeId: assignee.id }, target);
+      break;
+    }
     case 'task':
       openDialog(state.members.some(m => m.role === 'employee') ? { kind: 'task' } : { kind: 'member', thenTask: true }, target);
       break;

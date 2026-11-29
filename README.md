@@ -21,7 +21,7 @@ Open a regular browser window for the owner and a private window or another brow
 | Step | Account | What to do |
 | --- | --- | --- |
 | 1 | Owner | Enter your company and project names, full name, username and a password of at least eight characters. Select **Create company**. Your desk appears in the lower-right office. |
-| 2 | Owner | Select **Add employee** and create a login for Alex. A blue desk appears. Select **Create task**, assign “Edit the welcome message” to Alex and choose a due date. Enter starting points and a short scoring rationale, such as 5 points for drafting and reviewing the message. |
+| 2 | Owner | Select your avatar, choose **Add employee** and create a login for Alex. A blue desk appears. Select Alex’s avatar and choose **Assign task**. Enter “Edit the welcome message,” choose a due date, and enter starting points and a short scoring rationale, such as 5 points for drafting and reviewing the message. |
 | 3 | Employee | Open the same [local address](http://127.0.0.1:8080) in the private window. Select **Sign in** and use Alex’s login. Open the task, enter “The first draft is ready” under **Submission evidence**, then select **Submit work**. |
 | 4 | Owner | Open the task. Enter “Please include a link to the final draft” under **Review notes**, then select **Request changes**. |
 | 5 | Employee | Read the review note, add a link as your submission evidence and select **Submit work** again. |

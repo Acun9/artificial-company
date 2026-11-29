@@ -55,16 +55,20 @@ async function projectColorPixels(page) {
 }
 
 async function assignTask(owner, taskTitle, assignee) {
-  await owner.getByRole('main').getByRole('button', { name: 'Create task', exact: true }).click();
+  const avatar = employeeDesk(owner, assignee);
+  if (await avatar.getAttribute('aria-pressed') !== 'true') await avatar.click();
+  await owner.locator('.desk-caption').getByRole('button', { name: 'Assign task', exact: true }).click();
   const dialog = owner.getByRole('dialog');
+  assert.equal(await dialog.locator('select[name="assigneeId"] option:checked').textContent(), assignee);
   await fillFields(dialog, {
     'Task title': taskTitle, Description: description, 'Due date': '2027-01-15',
     'Starting points': '5', 'Scoring rationale': 'Draft plus review',
   });
-  await dialog.getByRole('combobox', { name: 'Assignee', exact: true }).selectOption({ label: assignee });
   await dialog.getByRole('button', { name: 'Create task', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   await owner.locator('.task-list').getByText(taskTitle, { exact: true }).waitFor();
+  await avatar.focus();
+  await owner.keyboard.press('Escape');
 }
 
 async function addEmployee(owner, name, username, password) {
