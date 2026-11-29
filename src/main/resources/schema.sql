@@ -50,6 +50,9 @@ ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS score_reason varchar(4000)
 
 CREATE INDEX IF NOT EXISTS ac_task_project ON ac_task(company_id, project_id, assignee_id);
 
+ALTER TABLE ac_task DROP CONSTRAINT IF EXISTS ac_task_status_check,
+    ADD CONSTRAINT ac_task_status_check CHECK (status IN ('assigned','working','submitted','returned','approved'));
+
 CREATE TABLE IF NOT EXISTS ac_help_request (
     task_id bigint PRIMARY KEY,
     company_id bigint NOT NULL,
@@ -103,6 +106,9 @@ CREATE TABLE IF NOT EXISTS ac_event (
     FOREIGN KEY (task_id, project_id, company_id) REFERENCES ac_task(id, project_id, company_id),
     FOREIGN KEY (actor_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
 );
+
+ALTER TABLE ac_event DROP CONSTRAINT IF EXISTS ac_event_status_check,
+    ADD CONSTRAINT ac_event_status_check CHECK (status IN ('assigned','working','submitted','returned','approved'));
 
 CREATE TABLE IF NOT EXISTS ac_score_event (
     task_id bigint NOT NULL,

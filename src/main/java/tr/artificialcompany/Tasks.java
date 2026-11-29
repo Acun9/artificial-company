@@ -196,6 +196,13 @@ class Tasks {
     }
 
     @Transactional
+    public void start(long userId, long taskId, Integer expectedVersion) {
+        Scope scope = access.forUser(userId);
+        if (scope.isOwner()) throw new ApiFailure(HttpStatus.FORBIDDEN, "task.startAssigneeOnly");
+        transition(scope, taskId, expectedVersion, "working", "");
+    }
+
+    @Transactional
     public void submit(long userId, long taskId, Submission input) {
         Scope scope = access.forUser(userId);
         if (scope.isOwner()) {
@@ -225,7 +232,7 @@ class Tasks {
         if (expected == null || expected < 0) {
             throw ApiFailure.invalid("task.version");
         }
-        boolean weeklyReview = !scope.isOwner() && !next.equals("submitted");
+        boolean weeklyReview = !scope.isOwner() && (next.equals("returned") || next.equals("approved"));
         record Previous(String status, int version, long assignee) {}
         String reviewable = weeklyReview ? " AND t.status = 'submitted'" : "";
         var before = db.query("SELECT t.status, t.version, t.assignee_id FROM ac_task t WHERE " + VISIBLE
@@ -240,7 +247,8 @@ class Tasks {
             throw new ApiFailure(HttpStatus.CONFLICT, "task.changed");
         }
         boolean allowed = switch (next) {
-            case "submitted" -> before.status().equals("assigned") || before.status().equals("returned");
+            case "working" -> before.status().equals("assigned");
+            case "submitted" -> before.status().equals("assigned") || before.status().equals("working") || before.status().equals("returned");
             case "returned", "approved" -> before.status().equals("submitted");
             default -> false;
         };

@@ -466,12 +466,17 @@ function draftCaption(draft, savedDrafts) {
 
 function taskDetail(task) {
   const assignee = state.members.find(member => member.id === task.assigneeId);
-  const canSubmit = state.user.role === 'employee' && task.assigneeId === state.user.id && ['assigned', 'returned'].includes(task.status);
+  const ownTask = state.user.role === 'employee' && task.assigneeId === state.user.id;
+  const canStart = ownTask && task.status === 'assigned' && boardOpen && page === 'tasks';
+  const canSubmit = ownTask && ['working', 'returned'].includes(task.status);
   const weeklyReviewer = state.weeklyRoles.some(role => role.memberId === state.user.id);
   const canReview = task.status === 'submitted' && (state.user.role === 'owner'
     || (weeklyReviewer && task.assigneeId !== state.user.id));
   let form = '';
-  if (canSubmit) {
+  if (canStart) {
+    form = `<form class="form-stack detail-action" data-form="start" data-version="${task.version}">
+      ${formMessage()}<div class="modal-footer">${submit(t.startTask)}</div></form>`;
+  } else if (canSubmit) {
     form = `<form class="form-stack detail-action" data-form="submit" data-version="${task.version}">
       ${longField('evidence', t.evidence, t.describeEvidence)}
       ${formMessage()}<div class="modal-footer">${submit(t.submitWork)}</div></form>`;
@@ -1114,7 +1119,7 @@ document.addEventListener('submit', event => {
     }, form);
     return;
   }
-  if (activeDialog.kind !== 'detail' || !['submit', 'review'].includes(kind)) return;
+  if (activeDialog.kind !== 'detail' || !['start', 'submit', 'review'].includes(kind)) return;
   const version = Number(form.dataset.version);
   if (kind === 'review') {
     const decision = event.submitter?.value;
@@ -1125,7 +1130,7 @@ document.addEventListener('submit', event => {
   mutate(`tasks/${encodeURIComponent(activeDialog.id)}/${kind}`, data, async () => {
     // Prevent an accepted action from being offered again if the read after it fails.
     form.remove();
-    notify(kind === 'submit' ? 'workSubmitted' : 'reviewSaved');
+    notify(kind === 'start' ? 'taskStarted' : kind === 'submit' ? 'workSubmitted' : 'reviewSaved');
     await sync();
   }, form);
 });

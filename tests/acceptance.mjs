@@ -67,6 +67,36 @@ test('API errors use English by default and Turkish when requested', async () =>
   }
 });
 
+test('an employee can start two assigned tasks and cannot start a colleague’s task', async () => {
+  const owner = browserSession(), worker = browserSession(), peer = browserSession();
+  const workerLogin = { username: 'start_worker_' + unique, password };
+  const peerLogin = { username: 'start_peer_' + unique, password };
+  await owner('POST', '/register', { company: 'Start Studio', project: 'Office', name: 'Ada', username: 'start_owner_' + unique, password });
+  await owner('POST', '/members', { ...workerLogin, name: 'Can' });
+  await owner('POST', '/members', { ...peerLogin, name: 'Ece' });
+  await worker('POST', '/login', workerLogin);
+  await peer('POST', '/login', peerLogin);
+  const assigneeId = (await worker('GET', '/state')).user.id;
+  const ids = [];
+  for (const title of ['First task', 'Second task']) {
+    const result = await owner('POST', '/tasks', { title, assigneeId, dueDate: '2027-01-01' });
+    ids.push(result.id);
+  }
+  await peer('POST', `/tasks/${ids[0]}/start`, { version: 0 }, 404);
+  await owner('POST', `/tasks/${ids[0]}/start`, { version: 0 }, 403);
+  await Promise.all(ids.map(id => worker('POST', `/tasks/${id}/start`, { version: 0 })));
+  await worker('POST', `/tasks/${ids[0]}/start`, { version: 0 }, 409);
+  await worker('POST', `/tasks/${ids[0]}/start`, { version: 1 }, 409);
+  for (const id of ids) {
+    const task = await owner('GET', `/tasks/${id}`);
+    assert.equal(task.status, 'working');
+    assert.equal(task.version, 1);
+    assert.deepEqual(task.history.map(event => [event.status, event.actor]), [['assigned', 'Ada'], ['working', 'Can']]);
+  }
+  await worker('POST', `/tasks/${ids[0]}/submit`, { evidence: 'Work completed', version: 1 });
+  assert.equal((await owner('GET', `/tasks/${ids[1]}`)).status, 'working');
+});
+
 test('manager desks are a shared company layout setting controlled by its owner', async () => {
   const owner = browserSession(), employee = browserSession(), other = browserSession();
   const path = '/office/layout';

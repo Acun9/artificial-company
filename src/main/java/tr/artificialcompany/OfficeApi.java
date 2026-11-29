@@ -156,6 +156,12 @@ class OfficeApi {
         return Map.of();
     }
 
+    @PostMapping("/tasks/{id}/start")
+    Map<String, Object> start(@PathVariable long id, @RequestBody StartTask input, HttpServletRequest request) {
+        tasks.start(user(request), id, input.version());
+        return Map.of();
+    }
+
     @PostMapping("/tasks/{id}/agent-draft")
     Map<String, Object> draftSubmission(@PathVariable long id, @RequestBody NewAgentDraft input, HttpServletRequest request) {
         tasks.draftSubmission(user(request), id, input);

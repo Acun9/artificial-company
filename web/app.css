@@ -236,6 +236,7 @@ a:hover { color: #352342; }
 .status { display: inline-flex; align-items: center; gap: .34rem; flex: none; max-width: 100%; border-radius: 2rem; padding: .23rem .6rem; font-size: .73rem; line-height: 1.45; font-weight: 660; }
 .status::before { content: ""; flex: none; width: .36rem; height: .36rem; border-radius: 50%; background: currentColor; }
 .status.assigned { background: #e7eef7; color: #405c83; }
+.status.working { background: #e4efed; color: #315d57; }
 .status.submitted { background: #f6ead0; color: #78551d; }
 .status.returned { background: #f7e4df; color: #8c4c40; }
 .status.approved { background: #e1efe5; color: #3a684e; }
@@ -270,6 +271,7 @@ body:has(.modal[open]) { overflow: hidden; }
 .timeline li:not(:last-child)::before { content: ""; position: absolute; width: 1px; left: .37rem; top: .7rem; bottom: -.47rem; background: #ddd4e1; }
 .timeline-dot { position: relative; width: .68rem; height: .68rem; margin: .36rem 0 0 .06rem; border-radius: 50%; background: #82768e; border: 2px solid var(--panel); box-shadow: 0 0 0 1px #b8acbf; }
 .timeline-dot.assigned { background: #6986a5; }
+.timeline-dot.working { background: #4f837b; }
 .timeline-dot.submitted { background: #b18b49; }
 .timeline-dot.returned { background: #ad7464; }
 .timeline-dot.approved { background: #689475; }

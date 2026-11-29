@@ -29,6 +29,7 @@ final class OfficeData {
                    String scoreReason, Long reviewerId) {}
     record ReviewerUpdate(Long reviewerId) {}
     record Submission(String evidence, Integer version) {}
+    record StartTask(Integer version) {}
     record Review(String decision, String reason, Integer version) {}
     record OpenHelp(Long taskId, String summary) {}
     record OfferHelp(String note) {}

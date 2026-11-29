@@ -3,7 +3,7 @@ import { deskTasks, helpVisits, officeDesks, projectColor, sharedAgentDesk, shar
 import { officeFrame, paintOffice, project } from './office-illustration.js';
 import { roleName, t } from './language.js';
 
-const statusSymbols = { assigned: '⚑', submitted: '◷', returned: '↶', approved: '✓' };
+const statusSymbols = { assigned: '⚑', working: '▸', submitted: '◷', returned: '↶', approved: '✓' };
 
 export function mountOffice(container, members, studio, {
   managerDeskCount = 0, project: currentProject, tasks = [], user, helpRequests = [], agents = [], weeklyRoles = [],

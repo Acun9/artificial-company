@@ -121,8 +121,8 @@ async function expectHistoryAfterReload(page, language) {
   await page.reload();
   await openBoard(page);
   const labels = language === 'tr'
-    ? ['Atandı', 'Teslim edildi', 'Geri gönderildi', 'Teslim edildi', 'Onaylandı']
-    : ['Assigned', 'Submitted', 'Changes requested', 'Submitted', 'Approved'];
+    ? ['Atandı', 'Çalışılıyor', 'Teslim edildi', 'Geri gönderildi', 'Teslim edildi', 'Onaylandı']
+    : ['Assigned', 'In progress', 'Submitted', 'Changes requested', 'Submitted', 'Approved'];
   const approved = labels.at(-1);
   const row = taskButton(page);
   await row.getByText(approved, { exact: true }).waitFor();
@@ -137,14 +137,14 @@ async function expectHistoryAfterReload(page, language) {
   assert.deepEqual(await events.locator('strong').allTextContents(), labels);
   const actors = await events.locator('.event-meta').allTextContents();
   assert.deepEqual(actors.map(value => value.split(' · ')[0]), [
-    ownerName, employeeName, ownerName, employeeName, ownerName,
+    ownerName, employeeName, employeeName, ownerName, employeeName, ownerName,
   ]);
   assert.deepEqual(await events.locator('.event-note').allTextContents(), [
     initialEvidence, returnReason, revisedEvidence, approvalReason,
   ]);
   const times = await events.locator('time').evaluateAll(elements =>
     elements.map(time => ({ instant: Date.parse(time.dateTime), visible: time.textContent.trim() })));
-  assert.equal(times.length, 5);
+  assert.equal(times.length, labels.length);
   assert.ok(times.every(time => Number.isFinite(time.instant) && time.visible.length > 0));
   assert.ok(times.every((time, index) => index === 0 || time.instant >= times[index - 1].instant));
   assert.equal(await dialog.getByRole('link', { name: revisedEvidence }).getAttribute('href'), revisedEvidence);
@@ -332,6 +332,8 @@ test('the owner and employee share the office layout and follow tasks at their d
   await taskButton(employee).click();
   await expectStatus(employee, 'Atandı');
   const employeeDialog = employee.getByRole('dialog');
+  await employeeDialog.getByRole('button', { name: 'Göreve başla', exact: true }).click();
+  await expectStatus(employee, 'Çalışılıyor');
   await employeeDialog.getByRole('heading', { name: 'Başlangıç puanı · 5' }).waitFor();
   await employeeDialog.getByText('Draft plus review', { exact: true }).waitFor();
   await employeeDialog.getByText(description, { exact: true }).waitFor();
@@ -551,6 +553,8 @@ test('the owner and employee share the office layout and follow tasks at their d
   }
   await openBoard(employee);
   await employee.getByRole('button', { name: /Publish the guide/ }).click();
+  await employeeDialog.getByRole('button', { name: 'Göreve başla', exact: true }).click();
+  await expectStatus(employee, 'Çalışılıyor');
   await employeeDialog.getByLabel('Teslim kanıtı', { exact: true }).fill('The guide is ready.');
   await employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }).click();
   await employeeDialog.getByText('İncelemede', { exact: true }).first().waitFor();
