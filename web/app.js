@@ -385,8 +385,28 @@ function memberDialog() {
     ${formMessage()}${formFooter(t.employeeSubmit)}</form>`;
 }
 
+function reviewerField(label, selected, required = false) {
+  return `<label class="field"><span>${label}</span><select name="reviewerId" ${required ? 'required' : ''}>
+    <option value=""></option>${state.members.map(member =>
+      `<option value="${html(member.id)}" ${member.id === selected ? 'selected' : ''}>${html(member.name)}</option>`).join('')}
+  </select></label>`;
+}
+
+function defaultReviewerDialog(employeeId) {
+  const employees = state.members.filter(member => member.role === 'employee');
+  const employee = employees.find(member => member.id === employeeId) ?? employees[0];
+  const employeeField = employeeId == null
+    ? `<label class="field"><span>${t.employee}</span><select name="employeeId" required>${employees.map(member =>
+      `<option value="${html(member.id)}">${html(member.name)}</option>`).join('')}</select></label>`
+    : `<input type="hidden" name="employeeId" value="${html(employeeId)}">`;
+  return `${dialogHeader(employeeId == null ? t.teamSettings : t.defaultReviewer, employeeId == null ? '' : employee?.name)}
+    <form class="modal-body form-stack" data-form="default-reviewer">${employeeField}
+    ${reviewerField(t.defaultReviewer, employee?.defaultReviewerId)}${formMessage()}${formFooter(t.saveReviewer)}</form>`;
+}
+
 function taskDialog(assigneeId) {
   const employees = state.members.filter(member => member.role === 'employee');
+  const assignee = employees.find(member => member.id === assigneeId) ?? employees[0];
   return `${dialogHeader(t.createTask, state.project.name)}
     <form class="modal-body form-stack" data-form="task">
       ${field('title', t.taskTitle, 'text', 'autocomplete="off"')}
@@ -396,6 +416,7 @@ function taskDialog(assigneeId) {
       <div class="form-grid two"><label class="field"><span>${t.assignee}</span><select name="assigneeId" required>
         ${employees.map(member => `<option value="${html(member.id)}" ${member.id === assigneeId ? 'selected' : ''}>${html(member.name)}</option>`).join('')}
       </select></label>${field('dueDate', t.dueDate, 'date')}</div>
+      ${reviewerField(t.reviewer, assignee?.defaultReviewerId, true)}
       ${formMessage()}${formFooter(t.taskSubmit)}</form>`;
 }
 
@@ -575,6 +596,7 @@ function renderDialog(details) {
   const task = details.kind === 'detail' ? state.tasks.find(item => item.id === details.id) : null;
   dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog(details.assigneeId)
     : details.kind === 'office-layout' ? officeLayoutDialog()
+    : details.kind === 'default-reviewer' ? defaultReviewerDialog(details.employeeId)
     : details.kind === 'weekly-appearance' ? appearanceDialog()
     : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}${button('logout', t.signOut, 'logout', 'secondary')}`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
@@ -862,6 +884,11 @@ function changeLanguage(control) {
 
 document.addEventListener('change', async event => {
   const control = event.target;
+  if (control.matches('select[name="assigneeId"], select[name="employeeId"]')) {
+    const employee = state?.members.find(member => String(member.id) === control.value);
+    const reviewer = control.form.elements.namedItem('reviewerId');
+    if (reviewer) reviewer.value = employee?.defaultReviewerId ?? '';
+  }
   if (control.matches('[data-saved-draft]') && activeDialog?.kind === 'detail') {
     const task = state.tasks.find(item => item.id === activeDialog.id);
     const draft = task?.agentDrafts?.find(item => String(item.id) === control.value);
@@ -972,6 +999,16 @@ document.addEventListener('click', event => {
       if (state.user.role === 'owner' && assignee) openDialog({ kind: 'task', assigneeId: assignee.id }, target);
       break;
     }
+    case 'team-settings':
+      if (state.user.role === 'owner' && state.members.some(member => member.role === 'employee')) {
+        openDialog({ kind: 'default-reviewer' }, target);
+      }
+      break;
+    case 'default-reviewer': {
+      const employee = state.members.find(member => member.role === 'employee' && String(member.id) === target.dataset.assigneeId);
+      if (state.user.role === 'owner' && employee) openDialog({ kind: 'default-reviewer', employeeId: employee.id }, target);
+      break;
+    }
     case 'task':
       openDialog(state.members.some(m => m.role === 'employee') ? { kind: 'task' } : { kind: 'member', thenTask: true }, target);
       break;
@@ -1005,6 +1042,13 @@ document.addEventListener('submit', event => {
     return;
   }
   if (!state || !activeDialog) return;
+  if (kind === 'default-reviewer') {
+    mutate(`members/${Number(data.employeeId)}/default-reviewer`, { reviewerId: data.reviewerId ? Number(data.reviewerId) : null }, async () => {
+      closeDialog();
+      await sync();
+    }, form);
+    return;
+  }
   if (kind === 'review-agent') {
     const decision = event.submitter?.value;
     if (!['approve', 'reject'].includes(decision)) return;
@@ -1058,6 +1102,7 @@ document.addEventListener('submit', event => {
       const member = state.members.find(candidate => String(candidate.id) === data.assigneeId && candidate.role === 'employee');
       if (!member) { reportError(form, { key: 'selectAssignee' }); return; }
       data.assigneeId = member.id;
+      data.reviewerId = Number(data.reviewerId);
       data.initialPoints = Number(data.initialPoints);
     }
     const followWithTask = activeDialog.thenTask;

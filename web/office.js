@@ -96,15 +96,19 @@ export function mountOffice(container, members, studio, {
           if (weeklyAppearance?.canPublish) actions.push(['weekly-appearance', t.weeklyAppearance]);
         }
         if (user.role === 'owner') {
-          if (desk.kind === 'owner') actions.unshift(['member', t.addEmployee]);
-          else if (desk.member.role === 'employee') actions.push(['assign-task', t.assignTask]);
+          if (desk.kind === 'owner') {
+            actions.unshift(['member', t.addEmployee]);
+            if (members.some(member => member.role === 'employee')) actions.push(['team-settings', t.teamSettings]);
+          } else if (desk.member.role === 'employee') {
+            actions.push(['assign-task', t.assignTask], ['default-reviewer', t.defaultReviewer]);
+          }
         }
         for (const [id, label] of actions) {
           const action = document.createElement('button');
           action.type = 'button';
           action.className = 'desk-action';
           action.dataset.action = id;
-          if (id === 'assign-task') action.dataset.assigneeId = desk.member.id;
+          if (id === 'assign-task' || id === 'default-reviewer') action.dataset.assigneeId = desk.member.id;
           action.textContent = label;
           caption.append(action);
         }

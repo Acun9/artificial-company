@@ -75,12 +75,16 @@ async function projectColorPixels(page) {
   }, color);
 }
 
-async function assignTask(owner, taskTitle, assignee) {
+async function assignTask(owner, taskTitle, assignee, defaultReviewer = '', reviewer = ownerName) {
   const avatar = employeeDesk(owner, assignee);
   if (await avatar.getAttribute('aria-pressed') !== 'true') await avatar.click();
   await owner.locator('.desk-caption').getByRole('button', { name: 'Assign task', exact: true }).click();
   const dialog = owner.getByRole('dialog');
   assert.equal(await dialog.locator('select[name="assigneeId"] option:checked').textContent(), assignee);
+  const selection = dialog.getByRole('combobox', { name: 'Reviewer', exact: true });
+  assert.equal(await selection.locator('option:checked').textContent(), defaultReviewer);
+  assert.equal(await selection.evaluate(select => select.checkValidity()), Boolean(defaultReviewer));
+  await selection.selectOption({ label: reviewer });
   await fillFields(dialog, {
     'Task title': taskTitle, Description: description, 'Due date': '2027-01-15',
     'Starting points': '5', 'Scoring rationale': 'Draft plus review',
@@ -433,7 +437,17 @@ test('the owner and employee share the office layout and follow tasks at their d
 
   await employeeDesk(employee).focus();
   await owner.bringToFront();
-  await assignTask(owner, 'Publish the guide', employeeName);
+  await employeeDesk(owner).click();
+  await office.locator('.desk-caption').getByRole('button', { name: 'Default reviewer' }).click();
+  await ownerDialog.getByRole('combobox', { name: 'Default reviewer' }).selectOption({ label: team[0] });
+  await ownerDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await ownerDialog.waitFor({ state: 'hidden' });
+  await office.locator('[data-desk-kind="owner"]').click();
+  await office.locator('.desk-caption').getByRole('button', { name: 'Team settings' }).click();
+  await ownerDialog.getByRole('combobox', { name: 'Employee', exact: true }).selectOption({ label: employeeName });
+  assert.equal(await ownerDialog.locator('select[name="reviewerId"] option:checked').textContent(), team[0]);
+  await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await assignTask(owner, 'Publish the guide', employeeName, team[0]);
   await assignTask(owner, 'Check the diagrams', team[0]);
   await employeeDesk(owner, team[0]).locator('[data-status="assigned"]').waitFor();
   await employee.bringToFront();
