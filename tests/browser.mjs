@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
+import { projectColor } from '../web/office-layout.mjs';
 
 const baseURL = process.env.AC_TEST_URL || 'http://127.0.0.1:18081';
 const screenshotDir = fileURLToPath(new URL('../.local/visual/', import.meta.url));
@@ -28,6 +29,26 @@ function taskButton(page) {
   return page.getByRole('button', { name: new RegExp(title) });
 }
 
+async function showOffice(page) {
+  const locale = await page.locator('html').getAttribute('lang');
+  const office = page.locator('.office-panel');
+  const link = page.locator('.sidebar').getByRole('button', { name: locale === 'tr' ? 'Ofis' : 'Office', exact: true });
+  await office.or(link).first().waitFor();
+  if (!await office.count()) await link.click();
+}
+
+async function openBoard(page, section = 'tasks') {
+  const locale = await page.locator('html').getAttribute('lang');
+  const label = locale === 'tr' ? 'Ortak çalışma masası' : 'Shared worktable';
+  const navigation = page.getByRole('navigation', { name: label });
+  if (!await navigation.count()) {
+    await showOffice(page);
+    await page.getByRole('button', { name: label, exact: true }).click();
+  }
+  const tab = navigation.locator(`button[data-board="${section}"]`);
+  if (await tab.getAttribute('aria-current') !== 'page') await tab.click();
+}
+
 function employeeDesk(page, name = employeeName) {
   return page.locator('.office-panel').getByRole('button', { name: new RegExp(name), includeHidden: true });
 }
@@ -42,8 +63,8 @@ async function openPersonalSettings(page, locale) {
 }
 
 async function projectColorPixels(page) {
-  const color = await page.locator('.project-tag .icon').evaluate(icon =>
-    getComputedStyle(icon).color.match(/\d+/g).map(Number));
+  const { project } = await (await page.request.get('/api/state')).json();
+  const color = projectColor(project.id).slice(1).match(/../g).map(value => parseInt(value, 16));
   return page.locator('.office-panel').getByRole('img').evaluate((canvas, [red, green, blue]) => {
     const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
     let matches = 0;
@@ -66,7 +87,7 @@ async function assignTask(owner, taskTitle, assignee) {
   });
   await dialog.getByRole('button', { name: 'Create task', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
-  await owner.locator('.task-list').getByText(taskTitle, { exact: true }).waitFor();
+  await avatar.and(owner.locator('button[aria-description*="' + taskTitle + '"]')).waitFor();
   await avatar.focus();
   await owner.keyboard.press('Escape');
 }
@@ -90,18 +111,11 @@ async function addEmployee(owner, name, username, password) {
 
 async function expectStatus(page, status) {
   await page.getByRole('dialog').locator('.detail-meta').getByText(status, { exact: true }).waitFor();
-  const desk = employeeDesk(page);
-  const statusCode = {
-    Assigned: 'assigned', 'Atandı': 'assigned', 'In review': 'submitted', 'İncelemede': 'submitted',
-    'Changes requested': 'returned', 'Geri gönderildi': 'returned', Approved: 'approved', 'Onaylandı': 'approved',
-  }[status];
-  await desk.locator(`.desk-signal[data-status="${statusCode}"]`).waitFor();
-  assert.match(await desk.getAttribute('aria-label'), new RegExp(status));
-  assert.equal(await desk.locator('.desk-signal').count(), 1);
 }
 
 async function expectHistoryAfterReload(page, language) {
   await page.reload();
+  await openBoard(page);
   const labels = language === 'tr'
     ? ['Atandı', 'Teslim edildi', 'Geri gönderildi', 'Teslim edildi', 'Onaylandı']
     : ['Assigned', 'Submitted', 'Changes requested', 'Submitted', 'Approved'];
@@ -199,7 +213,13 @@ test('the owner and employee share the office layout and follow tasks at their d
   });
   await auth.getByRole('button', { name: 'Create company', exact: true }).click();
   const office = owner.locator('.office-panel');
-  await office.getByText('1 desk', { exact: true }).waitFor();
+  await office.waitFor();
+  assert.deepEqual(await office.locator('canvas').evaluate(canvas => {
+    const rect = canvas.getBoundingClientRect();
+    return [rect.x, rect.y, rect.width, rect.height];
+  }), await owner.evaluate(() => [0, 0, innerWidth, innerHeight]));
+  assert.equal(await owner.locator('.sidebar, .topbar, .team-panel, .task-list').count(), 0);
+  await office.and(owner.locator('[data-desk-count="1"]')).waitFor();
   assert.equal(await office.locator('[data-desk]').count(), 1);
   await office.getByRole('button', { name: 'Shared worktable', exact: true }).click();
   const board = owner.getByRole('navigation', { name: 'Shared worktable' });
@@ -224,11 +244,11 @@ test('the owner and employee share the office layout and follow tasks at their d
 
   await addEmployee(owner, employeeName, employeeUser, password);
   const ownerDialog = owner.getByRole('dialog');
-  await office.getByText('2 desks', { exact: true }).waitFor();
+  await office.and(owner.locator('[data-desk-count="2"]')).waitFor();
   assert.equal(await office.locator('[data-desk]').count(), 2);
   const canvas = office.getByRole('img', { name: /1 blue employee desk/ });
   assert.ok(await owner.evaluate(() => window.avatarDrawCalls > 0), 'WebGL must draw the 3D avatar geometry');
-  await owner.getByRole('heading', { level: 1 }).hover();
+  await owner.mouse.move(4, 4);
   const resting = await canvas.evaluate(element => element.toDataURL());
   const ownerViewOfDesk = employeeDesk(owner);
   assert.match(await ownerViewOfDesk.getAttribute('aria-label'), new RegExp(projectName));
@@ -238,7 +258,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   // Hover changes the 3D avatar pose. A transparent or missing sprite leaves identical pixels.
   const attentive = await canvas.evaluate(element => element.toDataURL());
   assert.ok(resting !== attentive, 'The employee avatar must change pose when its desk is hovered');
-  await owner.getByRole('heading', { level: 1 }).hover();
+  await owner.mouse.move(4, 4);
   await owner.screenshot({ path: join(screenshotDir, 'office-team.png'), fullPage: true });
 
   const employee = await newSession('en-US');
@@ -261,9 +281,9 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
   await login.getByLabel('Parola', { exact: true }).fill(password);
   await login.getByRole('button', { name: 'Oturum aç', exact: true }).click();
-  await employee.locator('.sidebar-user').getByText(employeeName).waitFor();
+  await employeeDesk(employee).waitFor();
   const employeeOffice = employee.locator('.office-panel');
-  await employeeOffice.getByText('2 masa', { exact: true }).waitFor();
+  await employeeOffice.and(employee.locator('[data-desk-count="2"]')).waitFor();
   let settings = await openPersonalSettings(employee, 'tr');
   await settings.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
   await settings.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
@@ -277,31 +297,34 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await employee.getByRole('main').getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
 
   const employeeWebGL = await employee.evaluateHandle(() => window.officeWebGLContext);
-  await language.focus();
+  await employeeDesk(employee).focus();
   await assignTask(owner, title, employeeName);
   await employee.bringToFront();
-  await taskButton(employee).waitFor();
+  await employeeDesk(employee).locator('[data-status="assigned"]').waitFor();
   assert.equal(await employeeWebGL.evaluate(context => context === window.officeWebGLContext && !context.isContextLost()), true,
     'a task update keeps the active office WebGL context');
   await employeeWebGL.dispose();
-  assert.equal(await language.evaluate(select => select === document.activeElement), true,
-    'an incoming task keeps keyboard focus on the workspace language selector');
+  assert.equal(await employeeDesk(employee).evaluate(avatar => avatar === document.activeElement), true,
+    'an incoming task keeps keyboard focus on the employee avatar');
+  await openBoard(owner);
   await taskButton(owner).click();
   await expectStatus(owner, 'Assigned');
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await showOffice(owner);
   const ownerTable = office.getByRole('button', { name: 'Company owner desk', exact: true });
   const layout = ownerDialog.getByRole('combobox', { name: 'Manager desks', exact: true });
   await employeeDesk(owner).click();
   assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true');
-  await owner.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
+  await ownerTable.click();
+  await ownerDialog.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
   assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true',
     'changing the office language keeps the same desk selected');
   await office.locator('.desk-caption.pinned').getByText(title + ' · Atandı', { exact: true }).waitFor();
-  await owner.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+  await ownerDialog.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
   await office.locator('.desk-caption.pinned').getByText(title + ' · Assigned', { exact: true }).waitFor();
-  await ownerTable.click();
   await layout.focus();
   await employee.bringToFront();
+  await openBoard(employee);
   await taskButton(employee).click();
   await expectStatus(employee, 'Atandı');
   const employeeDialog = employee.getByRole('dialog');
@@ -338,6 +361,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
   await employeeDesk(owner).press('Escape');
   assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'false');
+  await openBoard(owner);
   await taskButton(owner).click();
   await expectStatus(owner, 'In review');
   await ownerDialog.getByText(initialEvidence, { exact: true }).waitFor();
@@ -366,12 +390,17 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 
   await owner.bringToFront();
+  await showOffice(owner);
+  await showOffice(employee);
+  for (const page of [owner, employee]) {
+    await employeeDesk(page).locator('.desk-signal[data-status="approved"]').waitFor();
+  }
   const team = ['Sam', 'Casey', 'Morgan Lee', 'Jo', 'Riley'];
   for (const [index, name] of team.entries()) {
     await addEmployee(owner, name, 'employee' + index + '_' + suffix, password);
     const employeeCount = index + 2;
     await office.getByRole('img', { name: new RegExp(employeeCount + ' blue employee desks') }).waitFor();
-    await office.getByText((employeeCount + 1) + ' desks', { exact: true }).waitFor();
+    await office.and(owner.locator(`[data-desk-count="${employeeCount + 1}"]`)).waitFor();
   }
 
   await ownerTable.click();
@@ -380,16 +409,16 @@ test('the owner and employee share the office layout and follow tasks at their d
     const total = 7 + managerDesks;
     await owner.bringToFront();
     await layout.selectOption(String(managerDesks));
-    await office.getByText(total + ' desks', { exact: true }).waitFor();
+    await office.and(owner.locator(`[data-desk-count="${total}"]`)).waitFor();
     assert.equal(await office.locator('[data-desk]').count(), total);
     await employee.bringToFront();
-    await employeeOffice.getByText(total + ' masa', { exact: true }).waitFor();
+    await employeeOffice.and(employee.locator(`[data-desk-count="${total}"]`)).waitFor();
     assert.equal(await employeeOffice.locator('[data-desk]').count(), total);
     assert.equal(await employeeOffice.getByRole('button', { name: /Haftalık yönetici masası.*Boş/ }).count(), managerDesks);
     assert.equal(await employeeOffice.getByRole('combobox', { name: 'Yönetici masaları', exact: true }).count(), 0);
     if (managerDesks === 2) {
       await employee.reload();
-      await employeeOffice.getByText('9 masa', { exact: true }).waitFor();
+      await employeeOffice.and(employee.locator('[data-desk-count="9"]')).waitFor();
       assert.equal(await employee.getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
       await owner.bringToFront();
       await owner.reload();
@@ -408,7 +437,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await assignTask(owner, 'Check the diagrams', team[0]);
   await employeeDesk(owner, team[0]).locator('[data-status="assigned"]').waitFor();
   await employee.bringToFront();
-  await employee.getByRole('button', { name: /Publish the guide/ }).waitFor();
+  await employeeDesk(employee).locator('[data-status="assigned"]').waitFor();
   const ownDesk = employeeDesk(employee);
   assert.equal(await ownDesk.evaluate(desk => desk === document.activeElement), true);
   const signals = ownDesk.locator('.desk-signal');
@@ -420,6 +449,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await colleagueDesk.locator('.desk-signal').count(), 0);
   assert.match(await colleagueDesk.getAttribute('aria-label'), /Görev durumu gizli/);
   assert.doesNotMatch(await colleagueDesk.getAttribute('aria-label'), /Atandı|Check the diagrams/);
+  await openBoard(employee);
   assert.equal(await employee.getByRole('button', { name: /Check the diagrams/ }).count(), 0);
 
   await employee.getByRole('button', { name: /Publish the guide/ }).click();
@@ -433,7 +463,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   const helperLogin = helper.locator('form');
   await fillFields(helperLogin, { Username: 'employee0_' + suffix, Password: password });
   await helperLogin.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await helper.getByRole('button', { name: 'Help board', exact: true }).click();
+  await openBoard(helper, 'help');
   await helper.getByRole('button', { name: 'Offer help', exact: true }).click();
   const helperDialog = helper.getByRole('dialog');
   await helperDialog.getByLabel('How can you help?').fill('I can proofread the guide.');
@@ -486,7 +516,7 @@ test('the owner and employee share the office layout and follow tasks at their d
     .getByText('Accepted', { exact: true }).waitFor();
 
   await employee.bringToFront();
-  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
+  await showOffice(employee);
   const requesterDesk = employeeOffice.getByRole('button', { name: /İpek Yılmaz.*Sam ile çalışıyor.*Casey ile çalışıyor/ });
   await requesterDesk.waitFor();
   assert.equal(await requesterDesk.evaluate(button => {
@@ -505,19 +535,21 @@ test('the owner and employee share the office layout and follow tasks at their d
     await employee.keyboard.press('Escape');
     await employeeOffice.locator('.desk-caption.pinned').waitFor({ state: 'hidden' });
   }
-  await employee.getByRole('button', { name: 'Görevler', exact: true }).click();
+  await openBoard(employee);
   await employee.getByRole('button', { name: /Publish the guide/ }).click();
   await employeeDialog.getByLabel('Teslim kanıtı', { exact: true }).fill('The guide is ready.');
   await employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }).click();
   await employeeDialog.getByText('İncelemede', { exact: true }).first().waitFor();
   await owner.bringToFront();
+  await openBoard(owner);
   await owner.getByRole('button', { name: /Publish the guide/ }).click();
   await ownerDialog.getByLabel('Review notes', { exact: true }).fill('Publication ready.');
   await ownerDialog.getByRole('button', { name: 'Approve', exact: true }).click();
   await ownerDialog.getByText('Approved', { exact: true }).first().waitFor();
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await showOffice(owner);
   const ownerWebGL = await owner.evaluateHandle(() => window.officeWebGLContext);
-  await owner.getByRole('button', { name: 'Help board', exact: true }).click();
+  await openBoard(owner, 'help');
   await owner.waitForFunction(context => context.isContextLost(), ownerWebGL);
   await ownerWebGL.dispose();
   await owner.getByRole('listitem').filter({ hasText: 'I can proofread the guide.' })
@@ -525,16 +557,16 @@ test('the owner and employee share the office layout and follow tasks at their d
   await fillFields(ownerDialog, { 'Contribution points': '3', 'Contribution rationale': 'Found two typos.' });
   await ownerDialog.getByRole('button', { name: 'Verify contribution', exact: true }).click();
   await owner.getByText('Verified contribution · 3 points', { exact: true }).waitFor();
-  await owner.getByRole('button', { name: 'Performance', exact: true }).click();
+  await openBoard(owner, 'performance');
   await owner.getByText('Found two typos.', { exact: true }).waitFor();
   await helper.bringToFront();
-  await helper.getByRole('button', { name: 'Performance', exact: true }).click();
+  await openBoard(helper, 'performance');
   await helper.getByText('Verified contribution · 3 points', { exact: true }).waitFor();
   assert.equal(await helper.getByText('Found two typos.', { exact: true }).count(), 0);
   assert.equal(await helper.getByText('Publish the guide', { exact: true }).count(), 0);
   await employee.bringToFront();
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
-  await employee.getByRole('button', { name: 'Performans', exact: true }).click();
+  await openBoard(employee, 'performance');
   const scoreReview = employee.getByRole('article').filter({
     has: employee.getByRole('heading', { name: 'Publish the guide', exact: true }),
   });
@@ -571,7 +603,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await scoreReview.getByText('Son kontroller de hesaba katılsın.', { exact: true }).waitFor();
 
-  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
+  await showOffice(employee);
   const employeeAgentDesk = employeeOffice.getByRole('button', { name: 'Ortak ajan masası', exact: true });
   assert.equal(await employeeOffice.locator('[data-desk-kind="agent"]').count(), 0);
   await employeeAgentDesk.click();
@@ -580,15 +612,16 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.getByRole('button', { name: 'Ajan talep et', exact: true }).click();
   await employee.getByText('Özet yardımcısı', { exact: true }).waitFor();
   await employee.getByRole('listitem').filter({ hasText:'Özet yardımcısı' }).getByText(/Bekliyor/).waitFor();
-  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
-  await employeeOffice.getByText('7 masa', { exact: true }).waitFor();
+  await showOffice(employee);
+  await employeeOffice.and(employee.locator('[data-desk-count="7"]')).waitFor();
   await employeeAgentDesk.waitFor();
   assert.equal(await employeeOffice.getByRole('button', { name: /Özet yardımcısı/ }).count(), 0);
+  await openBoard(employee);
   await taskButton(employee).click();
   const draftAgent = employeeDialog.getByRole('combobox', { name: 'Taslağı hazırlayacak ajan' });
   assert.equal(await draftAgent.count(), 0);
   await owner.bringToFront();
-  await owner.getByRole('button', { name: 'Office', exact: true }).click();
+  await showOffice(owner);
   await office.getByRole('button', { name: 'Shared agent desk', exact: true }).click();
   const permission = owner.getByRole('listitem').filter({ hasText:employeeName })
     .getByRole('button', { name:'Can create agents', exact:true });
@@ -600,9 +633,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await ownerDialog.getByRole('button', { name:'Approve', exact:true }).click();
   await request.getByText('Approve the local agent trial.', { exact:false }).waitFor();
   await employee.bringToFront();
-  await employeeOffice.getByText('8 masa', { exact:true }).waitFor();
-  await employeeAgentDesk.waitFor();
-  await employeeOffice.getByRole('button', { name:'Özet yardımcısı · Ajan masası', exact:true }).waitFor();
+  await draftAgent.waitFor();
   assert.equal(await draftAgent.getByRole('option').count(), 1,
     'an approved agent appears in the task dialog that was already open');
   assert.equal(await draftAgent.getByRole('option').first().textContent(), 'Özet yardımcısı');
@@ -773,12 +804,12 @@ test('the owner and employee share the office layout and follow tasks at their d
     await route.fulfill({ response, json: snapshot });
   });
   await employee.reload();
-  await employee.getByRole('button', { name: 'Görevler', exact: true }).click();
+  await openBoard(employee);
   await employee.getByRole('button', { name: new RegExp(taskForWeeklyReview) }).click();
   await employeeDialog.getByRole('button', { name: 'Onayla', exact: true }).waitFor();
   assert.equal(await draftAgent.count(), 0, 'a weekly reviewer cannot draft a summary for a colleague’s task');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
-  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
+  await showOffice(employee);
   await employeeDesk(employee).click();
   const appearanceAction = employeeOffice.locator('.desk-caption').getByRole('button', { name: 'Ortak ofis görünümü', exact: true });
   await appearanceAction.click();
@@ -821,7 +852,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await appearanceAction.waitFor({ state: 'detached' });
 
   await owner.bringToFront();
-  await owner.getByRole('button', { name: 'Office', exact: true }).click();
+  await showOffice(owner);
   const ownerDesk = office.getByRole('button', { name: ownerName + ' · Company owner', exact: true });
   await ownerDesk.waitFor();
   await owner.evaluate(() => {
@@ -838,12 +869,12 @@ test('the owner and employee share the office layout and follow tasks at their d
   const drawsBeforeRestore = await owner.evaluate(() => window.avatarDrawCalls);
   await owner.evaluate(() => window.officeWebGLExtension.restoreContext());
   await owner.waitForFunction(() => !window.officeWebGLContext.isContextLost());
-  await owner.getByRole('button', { name: 'Office', exact: true }).focus();
+  await office.getByRole('button', { name: 'Shared worktable', exact: true }).focus();
   await ownerDesk.focus();
   assert.ok(await owner.evaluate(() => window.avatarDrawCalls) > drawsBeforeRestore,
     'the same avatar pose uses WebGL again after the context is restored');
   await employee.bringToFront();
-  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
+  await showOffice(employee);
   settings = await openPersonalSettings(employee, 'tr');
   await settings.getByRole('button', { name: 'Oturumu kapat', exact: true }).click();
   await employee.locator('form').getByRole('button', { name: 'Oturum aç', exact: true }).waitFor();

@@ -240,12 +240,13 @@ export function mountOffice(container, members, studio, {
     }
     for (const [desk,button] of controls) {
       const visitor = positions.get(desk.member?.id);
-      const [x,y] = visitor ? project(visitor.x, .71, visitor.z) : project(desk.x, desk.kind === 'agent' ? .85 : .71,
+      const employee = desk.kind === 'employee';
+      const [x,y] = visitor ? project(visitor.x, 1.01, visitor.z) : project(desk.x, desk.kind === 'agent' ? .85 : employee ? 1.01 : .71,
         desk.z + (desk.kind === 'manager' ? .55 : desk.kind === 'agent' ? 0 : -.18));
       button.style.left = frame.ox+x*frame.scale+'px';
       button.style.top = frame.oy+y*frame.scale+'px';
-      button.style.width = Math.max(24, (desk.kind === 'agent' || visitor ? .52 : .98) * frame.scale) + 'px';
-      button.style.height = Math.max(25, (desk.kind === 'agent' ? .72 : 1.42) * frame.scale) + 'px';
+      button.style.width = Math.max(24, (desk.kind === 'agent' || visitor ? .52 : employee ? .66 : .98) * frame.scale) + 'px';
+      button.style.height = Math.max(25, (desk.kind === 'agent' ? .72 : employee ? .88 : 1.42) * frame.scale) + 'px';
     }
     positionCaption();
     draw();

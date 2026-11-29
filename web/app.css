@@ -188,9 +188,8 @@ a:hover { color: #352342; }
 .count, .you-tag, .floor-tag { font-size: .72rem; line-height: 1.4; font-weight: 620; }
 .count { flex: none; min-width: 1.45rem; padding: .12rem .39rem; border-radius: .5rem; color: #665e69; background: #f1eeef; text-align: center; }
 .floor-tag { color: #746c75; font-weight: 540; }
-.office-stage { isolation: isolate; position: relative; overflow: hidden; aspect-ratio: 1.88; border-block: 1px solid #e8e1da; background: linear-gradient(135deg, #f4ede0, #f1e9e1 65%, #e9e0e8); }
+.office-stage { isolation: isolate; position: relative; overflow: hidden; width: 100%; height: 100dvh; background: linear-gradient(135deg, #f4ede0, #f1e9e1 65%, #e9e0e8); }
 .office-stage::before { opacity: .36; mask-image: linear-gradient(transparent, #000 85%); }
-.office-stage .office-canvas { inset: 3% 2%; }
 .office-footer { display: flex; align-items: center; flex-wrap: wrap; gap: .9rem; padding: .8rem 1.15rem; color: var(--muted); font-size: .75rem; }
 .legend { display: inline-flex; gap: .4rem; align-items: center; }
 .legend::before { content: ""; width: .5rem; height: .5rem; border: 1px solid #0002; border-radius: 50%; background: #cfa961; }

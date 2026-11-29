@@ -189,15 +189,11 @@ function taskPanel() {
 
 function officePanel() {
   const { members, managerDeskCount, agents = [] } = state;
-  const hasEmployees = members.some(member => member.role === 'employee');
   const deskCount = officeDesks(members, managerDeskCount, agents).length;
   const appearance = state.weeklyAppearance;
-  return `<section class="panel office-panel"><header class="panel-heading">${panelTitle('building', t.headquarters)}</header>
+  return `<main class="office-panel" aria-label="${t.pages.office}" data-desk-count="${deskCount}">
     <div class="office-stage" data-office-preset="${html(appearance.preset)}"><div class="office-canvas"></div></div>
-    <footer class="office-footer"><span class="legend owner">${t.owner}</span>${hasEmployees ? `<span class="legend employee">${t.employee}</span>` : ''}
-    ${managerDeskCount ? `<span class="legend manager">${t.managerDesks}</span>` : ''}
-    ${agents.length ? `<span class="legend agent">${t.agentDesk}</span>` : ''}
-    <span class="desk-count">${t.deskCount(deskCount)}</span></footer></section>`;
+  </main>`;
 }
 
 function actions() {
@@ -320,6 +316,11 @@ function renderWorkspace(preserveOfficeState = false) {
     agents: t.agentsIntro,
   };
   document.title = `${pageTitle} · ${state.company.name} · Artificial Company`;
+  if (page === 'office') {
+    root.innerHTML = officePanel();
+    startScene(state.members, { ...state, pinnedDeskId });
+    return;
+  }
   root.innerHTML = `<div class="app-shell">
     <aside class="sidebar">${brand()}
       <div class="company-block"><span class="company-glyph">${icon('building')}</span><div class="company-info"><small>${t.company}</small><strong>${html(state.company.name)}</strong></div></div>
@@ -331,11 +332,9 @@ function renderWorkspace(preserveOfficeState = false) {
     <main class="workspace"><header class="topbar"><div class="breadcrumb"><span>${t.workspace}</span>${icon('chevron')}<strong>${pages[page]}</strong></div>
       <span class="project-tag" style="--project-color:${projectColor(state.project.id)}">${icon('folder')} ${html(state.project.name)}</span>${languagePicker()}</header>
       <div class="page-body">${boardOpen ? sharedBoardNavigation() : ''}<header class="page-heading"><div><p class="eyebrow">${html(state.company.name)}</p><h1>${pageTitle}</h1><p class="muted">${subtitle[page]}</p></div>${actions()}</header>
-      ${page === 'office' ? `<div class="dashboard-grid">${officePanel()}${teamPanel()}</div>${taskPanel()}`
-        : page === 'team' ? teamPanel() : page === 'help' ? helpPanel()
+      ${page === 'team' ? teamPanel() : page === 'help' ? helpPanel()
         : page === 'performance' ? performancePanel() : page === 'agents' ? agentsPanel() : taskPanel()}
       </div></main></div>`;
-  if (page === 'office') startScene(state.members, { ...state, pinnedDeskId });
 }
 
 function sharedBoardNavigation() {
