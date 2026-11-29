@@ -63,13 +63,22 @@ export function mountOffice(container, members, studio, {
     caption.style.left = Math.max(margin,Math.min(width-margin,frame.ox+x*frame.scale)) + 'px';
     caption.style.top = Math.min(height-3, Math.max(caption.offsetHeight+3,frame.oy+y*frame.scale-3)) + 'px';
   }
-  function inspect(desk) {
-    if (inspected === desk) return;
+  function inspect(desk, refresh = false) {
+    if (inspected === desk && !refresh) return;
     inspected = desk;
     caption.hidden = !desk;
+    caption.setAttribute('aria-hidden', String(!desk || pinned !== desk));
     if (desk) {
       const button = controls.get(desk);
-      caption.textContent = button.getAttribute('aria-label');
+      caption.textContent = pinned === desk && desk.member ? desk.member.name : button.getAttribute('aria-label');
+      if (pinned === desk && desk.kind === 'owner' && desk.member.id === user?.id) {
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'desk-action';
+        action.dataset.action = 'member';
+        action.textContent = t.addEmployee;
+        caption.append(action);
+      }
       if (desk.tasks?.length) {
         const list = document.createElement('ul');
         for (const task of desk.tasks) {
@@ -130,16 +139,16 @@ export function mountOffice(container, members, studio, {
     button.setAttribute('aria-pressed', String(pinned === desk));
     stage.append(button);
     controls.set(desk,button);
-    listen(button,'pointerenter',()=>inspect(desk));
+    listen(button,'pointerenter',()=>{ if (!pinned) inspect(desk); });
     listen(button,'pointerleave',()=>inspect(pinned));
-    listen(button,'focus',()=>inspect(desk));
-    listen(button,'blur',()=>inspect(pinned));
+    listen(button,'focus',()=>{ if (!pinned) inspect(desk); });
+    listen(button,'blur',()=>{ if (!pinned) inspect(undefined); });
     listen(button,'click',()=>{
       if (pinned) controls.get(pinned).setAttribute('aria-pressed','false');
       pinned = pinned === desk ? undefined : desk;
       button.setAttribute('aria-pressed',String(Boolean(pinned)));
       caption.classList.toggle('pinned', Boolean(pinned));
-      inspect(pinned);
+      inspect(pinned, true);
     });
   }
   if (pinned) {

@@ -25,6 +25,11 @@
   max-height: calc(100% - 8px); overflow-y: auto;
 }
 .office-miniature .desk-caption.pinned { pointer-events: auto; }
+.office-miniature .desk-action {
+  display: block; margin: .35rem auto 0; padding: .3rem .55rem;
+  border: 0; border-radius: .25rem; background: #fff9e9; color: #29443c;
+  font: inherit; cursor: pointer;
+}
 .office-miniature .desk-caption ul {
   margin: .3rem 0 0; padding: .25rem 0 0; list-style: none;
   text-align: left; font-weight: 400; border-top: 1px solid #ffffff40;

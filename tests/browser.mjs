@@ -59,11 +59,20 @@ async function assignTask(owner, taskTitle, assignee) {
 }
 
 async function addEmployee(owner, name, username, password) {
-  await owner.getByRole('main').getByRole('button', { name: 'Add employee', exact: true }).click();
+  const avatar = owner.locator('.office-miniature [data-desk-kind="owner"]');
+  await avatar.click();
+  const action = owner.locator('.desk-caption').getByRole('button', { name: 'Add employee', exact: true });
+  await action.waitFor();
+  await owner.keyboard.press('Escape');
+  await action.waitFor({ state: 'hidden' });
+  await avatar.click();
+  await action.click();
   const dialog = owner.getByRole('dialog');
   await fillFields(dialog, { 'Full name': name, Username: username, Password: password });
   await dialog.getByRole('button', { name: 'Add employee', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
+  await avatar.focus();
+  await owner.keyboard.press('Escape');
 }
 
 async function expectStatus(page, status) {
