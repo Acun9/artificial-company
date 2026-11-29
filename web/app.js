@@ -191,12 +191,6 @@ function officePanel() {
   const { members, managerDeskCount, agents = [] } = state;
   const hasEmployees = members.some(member => member.role === 'employee');
   const deskCount = officeDesks(members, managerDeskCount, agents).length;
-  const layoutControl = state.user.role === 'owner'
-    ? `<label class="layout-picker">${t.managerDesks}
-        <select data-manager-desks ${working ? 'disabled' : ''}>
-          ${[0, 1, 2].map(count => `<option value="${count}" ${count === managerDeskCount ? 'selected' : ''}>${count}</option>`).join('')}
-        </select></label>`
-    : `<span class="floor-tag">${t.oneFloor}</span>`;
   const appearance = state.weeklyAppearance;
   const appearanceControl = appearance.canPublish ? `<form class="appearance-form" data-form="weekly-appearance">
     <label class="layout-picker">${t.weeklyAppearance}
@@ -205,7 +199,7 @@ function officePanel() {
       </select>
     </label>${submit(t.publishAppearance, 'secondary')}</form>` : '';
   return `<section class="panel office-panel"><header class="panel-heading">${panelTitle('building', t.headquarters)}
-    ${layoutControl}${appearanceControl}</header>
+    ${appearanceControl}</header>
     <div class="office-stage" data-office-preset="${html(appearance.preset)}"><div class="office-canvas"></div></div>
     <footer class="office-footer"><span class="legend owner">${t.owner}</span>${hasEmployees ? `<span class="legend employee">${t.employee}</span>` : ''}
     ${managerDeskCount ? `<span class="legend manager">${t.managerDesks}</span>` : ''}
@@ -362,6 +356,13 @@ function dialogHeader(title, subtitle = '') {
   return `<header class="modal-header"><div><h2 id="dialog-title">${html(title)}</h2>${subtitle ? `<p>${html(subtitle)}</p>` : ''}</div>
     ${languagePicker('dialog-language-select')}
     <button type="button" class="icon-button" aria-label="${t.close}" data-action="close">${icon('close')}</button></header>`;
+}
+
+function officeLayoutDialog() {
+  return `${dialogHeader(t.ownerDesk)}<div class="modal-body"><label class="field">${t.managerDesks}
+    <select data-manager-desks ${working ? 'disabled' : ''}>
+      ${[0, 1, 2].map(count => `<option value="${count}" ${count === state.managerDeskCount ? 'selected' : ''}>${count}</option>`).join('')}
+    </select></label></div>`;
 }
 
 function formMessage() {
@@ -571,6 +572,7 @@ function renderDetail(task, versionChanged) {
 function renderDialog(details) {
   const task = details.kind === 'detail' ? state.tasks.find(item => item.id === details.id) : null;
   dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog(details.assigneeId)
+    : details.kind === 'office-layout' ? officeLayoutDialog()
     : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}${button('logout', t.signOut, 'logout', 'secondary')}`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
     : details.kind === 'score-action' ? scoreDialog(details)
@@ -583,7 +585,8 @@ function openDialog(details, trigger) {
   activeDialog = details;
   renderDialog(details);
   dialog.showModal();
-  if (details.kind !== 'detail') dialog.querySelector(details.kind === 'personal-settings' ? '[data-language]' : 'input')?.focus();
+  const initialField = { 'personal-settings': '[data-language]', 'office-layout': '[data-manager-desks]' }[details.kind];
+  if (details.kind !== 'detail') dialog.querySelector(initialField || 'input')?.focus();
 }
 
 function matchingButton(container, original) {
@@ -670,6 +673,8 @@ function applyState(next) {
     const selected = select.value;
     select.replaceChildren(...next.members.filter(member => member.role === 'employee').map(member => new Option(member.name, member.id)));
     if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
+  } else if (activeDialog?.kind === 'office-layout') {
+    dialog.querySelector('[data-manager-desks]').value = String(next.managerDeskCount);
   } else if (!dialog.open && !focused?.isConnected) {
     const focusableSelector = ['[data-manager-desks]', '[data-language]'].find(selector => focused?.matches(selector));
     const replacement = focusableSelector
@@ -872,7 +877,7 @@ document.addEventListener('change', async event => {
   if (control.matches('[data-manager-desks]') && state?.user.role === 'owner') {
     const hadFocus = control === document.activeElement;
     await mutate('office/layout', { managerDeskCount: Number(control.value) }, sync);
-    const current = root.querySelector('[data-manager-desks]');
+    const current = dialog.querySelector('[data-manager-desks]');
     if (current) {
       current.value = String(state.managerDeskCount);
       if (hadFocus && document.activeElement === document.body) current.focus({ preventScroll: true });
@@ -955,6 +960,9 @@ document.addEventListener('click', event => {
       break;
     case 'personal-settings':
       openDialog({ kind: 'personal-settings' }, target);
+      break;
+    case 'office-layout':
+      if (state.user.role === 'owner') openDialog({ kind: 'office-layout' }, target);
       break;
     case 'assign-task': {
       const assignee = state.members.find(member => member.role === 'employee' && String(member.id) === target.dataset.assigneeId);

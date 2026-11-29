@@ -289,7 +289,8 @@ test('the owner and employee share the office layout and follow tasks at their d
   await taskButton(owner).click();
   await expectStatus(owner, 'Assigned');
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
-  const layout = owner.getByRole('combobox', { name: 'Manager desks', exact: true });
+  const ownerTable = office.getByRole('button', { name: 'Company owner desk', exact: true });
+  const layout = ownerDialog.getByRole('combobox', { name: 'Manager desks', exact: true });
   await employeeDesk(owner).click();
   assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true');
   await owner.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
@@ -298,6 +299,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await office.locator('.desk-caption.pinned').getByText(title + ' · Atandı', { exact: true }).waitFor();
   await owner.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
   await office.locator('.desk-caption.pinned').getByText(title + ' · Assigned', { exact: true }).waitFor();
+  await ownerTable.click();
   await layout.focus();
   await employee.bringToFront();
   await taskButton(employee).click();
@@ -333,6 +335,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true',
     'a submitted task update keeps the same desk selected');
   await office.locator('.desk-caption.pinned').getByText(title + ' · In review', { exact: true }).waitFor();
+  await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
   await employeeDesk(owner).press('Escape');
   assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'false');
   await taskButton(owner).click();
@@ -371,6 +374,7 @@ test('the owner and employee share the office layout and follow tasks at their d
     await office.getByText((employeeCount + 1) + ' desks', { exact: true }).waitFor();
   }
 
+  await ownerTable.click();
   assert.equal(await layout.inputValue(), '0');
   for (const managerDesks of [0, 1, 2, 1, 0]) {
     const total = 7 + managerDesks;
@@ -389,10 +393,14 @@ test('the owner and employee share the office layout and follow tasks at their d
       assert.equal(await employee.getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
       await owner.bringToFront();
       await owner.reload();
+      await ownerTable.click();
       assert.equal(await layout.inputValue(), '2');
+      await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
       await owner.screenshot({ path: join(screenshotDir, 'office-full.png'), fullPage: true });
+      await ownerTable.click();
     }
   }
+  await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
 
   await employeeDesk(employee).focus();
   await owner.bringToFront();

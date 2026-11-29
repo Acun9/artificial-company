@@ -181,6 +181,15 @@ export function mountOffice(container, members, studio, {
     caption.classList.add('pinned');
     inspect(pinned);
   }
+  const ownerDesk = user?.role === 'owner' ? desks.find(desk => desk.kind === 'owner') : null;
+  const layoutButton = ownerDesk && document.createElement('button');
+  if (layoutButton) {
+    layoutButton.type = 'button';
+    layoutButton.className = 'owner-desk-control';
+    layoutButton.dataset.action = 'office-layout';
+    layoutButton.setAttribute('aria-label', t.ownerDesk);
+    stage.append(layoutButton);
+  }
   function dismiss() {
     if (pinned) controls.get(pinned).setAttribute('aria-pressed','false');
     pinned = undefined;
@@ -197,6 +206,13 @@ export function mountOffice(container, members, studio, {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     frame = officeFrame(width,height);
+    if (layoutButton) {
+      const [x, y] = project(ownerDesk.x + .55, .796, ownerDesk.z + .65);
+      layoutButton.style.left = frame.ox + x * frame.scale + 'px';
+      layoutButton.style.top = frame.oy + y * frame.scale + 'px';
+      layoutButton.style.width = Math.max(24, .68 * frame.scale) + 'px';
+      layoutButton.style.height = Math.max(20, .31 * frame.scale) + 'px';
+    }
     if (table) {
       const [x, y] = project(sharedTable.x, sharedTable.height, sharedTable.z);
       table.style.left = frame.ox + x * frame.scale + 'px';
