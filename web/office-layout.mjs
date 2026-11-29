@@ -1,5 +1,7 @@
 const projectColors = ['#397969', '#a05247', '#775399', '#a46624', '#376b90', '#8d5271'];
 
+export const sharedTable = { x: 4, z: 4.67, height: .78, radiusX: 1.35, radiusZ: .34 };
+
 export function projectColor(id) {
   const value = Number(id);
   const index = Number.isInteger(value) ? Math.abs(value) % projectColors.length : 0;

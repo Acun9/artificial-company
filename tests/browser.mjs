@@ -187,7 +187,10 @@ test('the owner and employee share the office layout and follow tasks at their d
   await auth.getByRole('button', { name: 'Create company', exact: true }).click();
   const office = owner.locator('.office-panel');
   await office.getByText('1 desk', { exact: true }).waitFor();
-  assert.equal(await office.getByRole('button').count(), 1);
+  assert.equal(await office.locator('[data-desk]').count(), 1);
+  await office.getByRole('button', { name: 'Shared worktable', exact: true }).click();
+  await owner.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
+  await owner.getByRole('button', { name: 'Office', exact: true }).click();
   await office.getByRole('button', { name: ownerName + ' · Company owner', exact: true }).waitFor();
   await owner.screenshot({ path: join(screenshotDir, 'office-owner.png'), fullPage: true });
   const ownerOnlyProjectPixels = await projectColorPixels(owner);
@@ -195,7 +198,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await addEmployee(owner, employeeName, employeeUser, password);
   const ownerDialog = owner.getByRole('dialog');
   await office.getByText('2 desks', { exact: true }).waitFor();
-  assert.equal(await office.getByRole('button').count(), 2);
+  assert.equal(await office.locator('[data-desk]').count(), 2);
   const canvas = office.getByRole('img', { name: /1 blue employee desk/ });
   assert.ok(await owner.evaluate(() => window.avatarDrawCalls > 0), 'WebGL must draw the 3D avatar geometry');
   await owner.getByRole('heading', { level: 1 }).hover();
@@ -339,10 +342,10 @@ test('the owner and employee share the office layout and follow tasks at their d
     await owner.bringToFront();
     await layout.selectOption(String(managerDesks));
     await office.getByText(total + ' desks', { exact: true }).waitFor();
-    assert.equal(await office.getByRole('button').count(), total);
+    assert.equal(await office.locator('[data-desk]').count(), total);
     await employee.bringToFront();
     await employeeOffice.getByText(total + ' masa', { exact: true }).waitFor();
-    assert.equal(await employeeOffice.getByRole('button').count(), total);
+    assert.equal(await employeeOffice.locator('[data-desk]').count(), total);
     assert.equal(await employeeOffice.getByRole('button', { name: /Haftalık yönetici masası.*Boş/ }).count(), managerDesks);
     assert.equal(await employeeOffice.getByRole('combobox', { name: 'Yönetici masaları', exact: true }).count(), 0);
     if (managerDesks === 2) {

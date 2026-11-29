@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deskTasks, helpVisits, officeDesks, projectColor, visitorPositions } from '../web/office-layout.mjs';
+import { deskTasks, helpVisits, officeDesks, projectColor, sharedTable, visitorPositions } from '../web/office-layout.mjs';
 
 const owner = { id: 'owner', name: 'Ada', role: 'owner' };
 const team = 'ABCDEF'.split('').map(id => ({ id, name: id, role: 'employee' }));
+
+test('the shared table stays centered between the employees and weekly managers', () => {
+  const desks = officeDesks([owner, ...team], 2);
+  const front = desks.filter(desk => desk.kind === 'employee').slice(0, 3);
+  const managers = desks.filter(desk => desk.kind === 'manager');
+  assert.equal(sharedTable.x, front[1].x);
+  assert.ok(sharedTable.z - sharedTable.radiusZ > front[1].z);
+  assert.ok(sharedTable.z + sharedTable.radiusZ < managers[0].z);
+  assert.ok(sharedTable.radiusX > sharedTable.radiusZ);
+});
 
 test('accepted helpers have distinct avatar positions beside their host', () => {
   const desks = officeDesks([owner, ...team]);

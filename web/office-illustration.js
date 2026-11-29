@@ -1,3 +1,5 @@
+import { sharedTable } from './office-layout.mjs';
+
 // Coordinates are in room units. Both renderers share this orthographic camera.
 const angle = Math.PI * 0.16;
 export const cameraBasis = {
@@ -354,6 +356,20 @@ export function paintOffice(ctx, frame, desks, avatar, preset) {
 
   const objects = [];
   const add=(x,z,draw)=>objects.push({order:depth(x,z),draw});
+  const { x, z, height, radiusX, radiusZ } = sharedTable;
+  add(x, z, () => {
+    shadow(x, z, radiusX, radiusZ, .16);
+    for (const offset of [-.8, .8]) {
+      box(x + offset - .07, .03, z - .07, .14, height - .1, .14, darkWood);
+    }
+    const [cx, cy] = project(x, height, z);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(.18);
+    oval(0, .07, radiusX, radiusZ, darkWood[2]);
+    oval(0, 0, radiusX, radiusZ, oak[0]);
+    ctx.restore();
+  });
   if (!desks.some(desk => desk.kind === 'agent')) add(.42,3.28,shelves);
   add(3.71,.60,cabinet);
   add(.61,.69,()=>plant(.61,.012,.69,1.06,7,true));

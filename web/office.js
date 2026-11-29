@@ -1,5 +1,5 @@
 import './office.css';
-import { deskTasks, helpVisits, officeDesks, projectColor, visitorPositions } from './office-layout.mjs';
+import { deskTasks, helpVisits, officeDesks, projectColor, sharedTable, visitorPositions } from './office-layout.mjs';
 import { officeFrame, paintOffice, project } from './office-illustration.js';
 import { roleName, t } from './language.js';
 
@@ -35,6 +35,14 @@ export function mountOffice(container, members, studio, {
   caption.hidden = true;
   caption.setAttribute('aria-hidden', 'true');
   stage.append(canvas,caption);
+  const table = user && document.createElement('button');
+  if (table) {
+    table.type = 'button';
+    table.className = 'shared-table';
+    table.dataset.page = 'tasks';
+    table.setAttribute('aria-label', t.sharedTable);
+    stage.append(table);
+  }
   container.appendChild(stage);
   const context = canvas.getContext('2d');
   const variations = new Map(desks.filter(desk => desk.kind !== 'manager' && desk.member)
@@ -180,6 +188,13 @@ export function mountOffice(container, members, studio, {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     frame = officeFrame(width,height);
+    if (table) {
+      const [x, y] = project(sharedTable.x, sharedTable.height, sharedTable.z);
+      table.style.left = frame.ox + x * frame.scale + 'px';
+      table.style.top = frame.oy + y * frame.scale + 'px';
+      table.style.width = 2 * sharedTable.radiusX * frame.scale + 'px';
+      table.style.height = 2 * sharedTable.radiusZ * frame.scale + 'px';
+    }
     for (const [desk,button] of controls) {
       const visitor = positions.get(desk.member?.id);
       const [x,y] = visitor ? project(visitor.x, .71, visitor.z) : project(desk.x, desk.kind === 'agent' ? .85 : .71,
