@@ -1,6 +1,7 @@
 const projectColors = ['#397969', '#a05247', '#775399', '#a46624', '#376b90', '#8d5271'];
 
 export const sharedTable = { x: 4, z: 4.67, height: .78, radiusX: 1.35, radiusZ: .34 };
+export const sharedAgentDesk = { x: .68, z: .47, height: .79, width: .99, depth: .55 };
 
 export function projectColor(id) {
   const value = Number(id);

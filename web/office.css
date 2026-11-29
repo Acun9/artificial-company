@@ -5,11 +5,11 @@
   padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer;
 }
 .office-miniature .shared-table:focus-visible { outline: 2px solid #305f59; outline-offset: 2px; }
-.office-miniature .owner-desk-control {
+.office-miniature .office-desk-control {
   position: absolute; transform: translate(-50%, -50%) rotate(.2rad); margin: 0;
   padding: 0; border: 0; border-radius: .2rem; background: transparent; cursor: pointer;
 }
-.office-miniature .owner-desk-control:focus-visible { outline: 2px solid #305f59; outline-offset: 2px; }
+.office-miniature .office-desk-control:focus-visible { outline: 2px solid #305f59; outline-offset: 2px; }
 .office-miniature .desk-person {
   position: absolute; transform: translate(-50%,-50%); margin: 0; padding: 0;
   border: 0; border-radius: 35%; background: transparent; cursor: pointer;

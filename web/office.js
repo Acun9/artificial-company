@@ -1,5 +1,5 @@
 import './office.css';
-import { deskTasks, helpVisits, officeDesks, projectColor, sharedTable, visitorPositions } from './office-layout.mjs';
+import { deskTasks, helpVisits, officeDesks, projectColor, sharedAgentDesk, sharedTable, visitorPositions } from './office-layout.mjs';
 import { officeFrame, paintOffice, project } from './office-illustration.js';
 import { roleName, t } from './language.js';
 
@@ -42,6 +42,14 @@ export function mountOffice(container, members, studio, {
     table.dataset.board = 'tasks';
     table.setAttribute('aria-label', t.sharedTable);
     stage.append(table);
+  }
+  const agentDeskControl = user && document.createElement('button');
+  if (agentDeskControl) {
+    agentDeskControl.type = 'button';
+    agentDeskControl.className = 'office-desk-control';
+    agentDeskControl.dataset.page = 'agents';
+    agentDeskControl.setAttribute('aria-label', t.sharedAgentDesk);
+    stage.append(agentDeskControl);
   }
   container.appendChild(stage);
   const context = canvas.getContext('2d');
@@ -188,7 +196,7 @@ export function mountOffice(container, members, studio, {
   const layoutButton = ownerDesk && document.createElement('button');
   if (layoutButton) {
     layoutButton.type = 'button';
-    layoutButton.className = 'owner-desk-control';
+    layoutButton.className = 'office-desk-control';
     layoutButton.dataset.action = 'office-layout';
     layoutButton.setAttribute('aria-label', t.ownerDesk);
     stage.append(layoutButton);
@@ -209,6 +217,13 @@ export function mountOffice(container, members, studio, {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     frame = officeFrame(width,height);
+    if (agentDeskControl) {
+      const [x, y] = project(sharedAgentDesk.x, sharedAgentDesk.height, sharedAgentDesk.z);
+      agentDeskControl.style.left = frame.ox + x * frame.scale + 'px';
+      agentDeskControl.style.top = frame.oy + y * frame.scale + 'px';
+      agentDeskControl.style.width = Math.max(24, sharedAgentDesk.width * frame.scale) + 'px';
+      agentDeskControl.style.height = Math.max(20, sharedAgentDesk.depth * .50 * frame.scale) + 'px';
+    }
     if (layoutButton) {
       const [x, y] = project(ownerDesk.x + .55, .796, ownerDesk.z + .65);
       layoutButton.style.left = frame.ox + x * frame.scale + 'px';

@@ -1,4 +1,4 @@
-import { sharedTable } from './office-layout.mjs';
+import { sharedAgentDesk, sharedTable } from './office-layout.mjs';
 
 // Coordinates are in room units. Both renderers share this orthographic camera.
 const angle = Math.PI * 0.16;
@@ -372,7 +372,17 @@ export function paintOffice(ctx, frame, desks, avatar, preset) {
   });
   if (!desks.some(desk => desk.kind === 'agent')) add(.42,3.28,shelves);
   add(3.71,.60,cabinet);
-  add(.61,.69,()=>plant(.61,.012,.69,1.06,7,true));
+  add(sharedAgentDesk.x, sharedAgentDesk.z, () => {
+    const { x, z, height, width, depth } = sharedAgentDesk;
+    const left = x - width / 2, back = z - depth / 2;
+    const tabletop = ['#89b5a0', '#669584', '#4c7465'];
+    shadow(x, z, width / 2, depth / 2, .16);
+    for (const dx of [.08, width - .16]) {
+      box(left + dx, .03, back + .07, .08, height - .12, depth - .14, steel);
+    }
+    box(left, height - .10, back, width, .10, depth, tabletop);
+    box(x - .31, height, z - .15, .23, .06, .29, porcelain);
+  });
   add(6.76,.62,()=>plant(6.76,.012,.62,1.30,3,true));
   add(8.75,.90,sofa);
   add(10.39,1.12,()=>{

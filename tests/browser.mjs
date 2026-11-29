@@ -571,7 +571,10 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await scoreReview.getByText('Son kontroller de hesaba katılsın.', { exact: true }).waitFor();
 
-  await employee.getByRole('button', { name: 'Ajanlar', exact: true }).click();
+  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
+  const employeeAgentDesk = employeeOffice.getByRole('button', { name: 'Ortak ajan masası', exact: true });
+  assert.equal(await employeeOffice.locator('[data-desk-kind="agent"]').count(), 0);
+  await employeeAgentDesk.click();
   await employee.getByRole('button', { name: 'Ajan talep et', exact: true }).click();
   await employeeDialog.getByLabel('Ajan adı', { exact: true }).fill('Özet yardımcısı');
   await employeeDialog.getByRole('button', { name: 'Ajan talep et', exact: true }).click();
@@ -579,12 +582,14 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.getByRole('listitem').filter({ hasText:'Özet yardımcısı' }).getByText(/Bekliyor/).waitFor();
   await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
   await employeeOffice.getByText('7 masa', { exact: true }).waitFor();
+  await employeeAgentDesk.waitFor();
   assert.equal(await employeeOffice.getByRole('button', { name: /Özet yardımcısı/ }).count(), 0);
   await taskButton(employee).click();
   const draftAgent = employeeDialog.getByRole('combobox', { name: 'Taslağı hazırlayacak ajan' });
   assert.equal(await draftAgent.count(), 0);
   await owner.bringToFront();
-  await owner.getByRole('button', { name: 'Agents', exact: true }).click();
+  await owner.getByRole('button', { name: 'Office', exact: true }).click();
+  await office.getByRole('button', { name: 'Shared agent desk', exact: true }).click();
   const permission = owner.getByRole('listitem').filter({ hasText:employeeName })
     .getByRole('button', { name:'Can create agents', exact:true });
   await permission.click();
@@ -596,6 +601,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await request.getByText('Approve the local agent trial.', { exact:false }).waitFor();
   await employee.bringToFront();
   await employeeOffice.getByText('8 masa', { exact:true }).waitFor();
+  await employeeAgentDesk.waitFor();
   await employeeOffice.getByRole('button', { name:'Özet yardımcısı · Ajan masası', exact:true }).waitFor();
   assert.equal(await draftAgent.getByRole('option').count(), 1,
     'an approved agent appears in the task dialog that was already open');

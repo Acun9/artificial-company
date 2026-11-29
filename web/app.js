@@ -323,7 +323,7 @@ function renderWorkspace(preserveOfficeState = false) {
   root.innerHTML = `<div class="app-shell">
     <aside class="sidebar">${brand()}
       <div class="company-block"><span class="company-glyph">${icon('building')}</span><div class="company-info"><small>${t.company}</small><strong>${html(state.company.name)}</strong></div></div>
-      <nav class="side-nav" aria-label="${t.workspace}">${Object.entries(pages).map(([id, label]) =>
+      <nav class="side-nav" aria-label="${t.workspace}">${Object.entries(pages).filter(([id]) => id !== 'agents').map(([id, label]) =>
         `<button type="button" data-page="${id}" class="nav-item ${id === page ? 'is-active' : ''}" ${id === page ? 'aria-current="page"' : ''}>${icon(id)}<span>${label}</span></button>`).join('')}</nav>
       <div class="sidebar-user">${avatar(user)}<div class="user-meta"><strong>${html(user.name)}</strong><small>${roleName(user)}</small></div>
         <button type="button" data-action="logout" class="icon-button" title="${t.signOut}" aria-label="${t.signOut}">${icon('logout')}</button></div>
