@@ -450,6 +450,15 @@ test('the owner and employee share the office layout and follow tasks at their d
     window.avatarSprites = undefined;
     return paintedAvatars;
   }), 7, 'the office still paints all six employees and the owner while two helpers visit');
+  const sam = employeeDesk(employee, 'Sam.*İpek Yılmaz');
+  const casey = employeeDesk(employee, 'Casey.*İpek Yılmaz');
+  for (const [visitor, name] of [[sam, 'Sam'], [casey, 'Casey']]) {
+    await visitor.getByText(name, { exact: true }).waitFor();
+    await visitor.click();
+    await employeeOffice.locator('.desk-caption.pinned').getByText(name, { exact: true }).waitFor();
+    await employee.keyboard.press('Escape');
+    await employeeOffice.locator('.desk-caption.pinned').waitFor({ state: 'hidden' });
+  }
   await employee.getByRole('button', { name: 'Görevler', exact: true }).click();
   await employee.getByRole('button', { name: /Publish the guide/ }).click();
   await employeeDialog.getByLabel('Teslim kanıtı', { exact: true }).fill('The guide is ready.');

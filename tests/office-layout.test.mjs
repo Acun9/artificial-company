@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deskTasks, helpVisits, officeDesks, projectColor } from '../web/office-layout.mjs';
+import { deskTasks, helpVisits, officeDesks, projectColor, visitorPositions } from '../web/office-layout.mjs';
 
 const owner = { id: 'owner', name: 'Ada', role: 'owner' };
 const team = 'ABCDEF'.split('').map(id => ({ id, name: id, role: 'employee' }));
+
+test('accepted helpers have distinct avatar positions beside their host', () => {
+  const desks = officeDesks([owner, ...team]);
+  const [host, first, second] = desks.filter(desk => desk.kind === 'employee');
+  const positions = visitorPositions(desks, new Map([[second.member.id, host.member.id], [first.member.id, host.member.id]]));
+  assert.deepEqual(positions.get(first.member.id), { x: host.x + .74, z: host.z - .62 });
+  assert.deepEqual(positions.get(second.member.id), { x: host.x + .74 + .68, z: host.z - .62 });
+  assert.equal(positions.has(host.member.id), false);
+  assert.equal(visitorPositions(desks, new Map()).size, 0);
+});
 
 test('an owner opens the office with a single fixed private desk', () => {
   const initial = officeDesks([owner]);

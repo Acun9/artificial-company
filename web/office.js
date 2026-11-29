@@ -1,5 +1,5 @@
 import './office.css';
-import { deskTasks, helpVisits, officeDesks, projectColor } from './office-layout.mjs';
+import { deskTasks, helpVisits, officeDesks, projectColor, visitorPositions } from './office-layout.mjs';
 import { officeFrame, paintOffice, project } from './office-illustration.js';
 import { roleName, t } from './language.js';
 
@@ -13,6 +13,7 @@ export function mountOffice(container, members, studio, {
   const desks = officeDesks(members, managerDeskCount, agents, weeklyRoles, weeklyRanking);
   const weeklyReviewer = weeklyRoles.some(role => role.memberId === user?.id);
   const visits = helpVisits(desks, helpRequests);
+  const positions = visitorPositions(desks, visits);
   const visitors = new Map();
   for (const desk of desks) {
     const hostId = visits.get(desk.member?.id);
@@ -50,18 +51,19 @@ export function mountOffice(container, members, studio, {
     paintOffice(context, frame, desks, (ctx, desk, foot) => {
       if (visits.has(desk.member.id)) return;
       studio.draw(ctx, desk, foot, variations.get(desk.member.id), desk === inspected);
-      visitors.get(desk.member.id)?.forEach((visitor, index) => {
-        const foot = project(desk.x + .74 + (index % 2) * .68, 0, desk.z - .62 - Math.floor(index / 2) * .53);
+      visitors.get(desk.member.id)?.forEach(visitor => {
+        const { x, z } = positions.get(visitor.member.id);
+        const foot = project(x, 0, z);
         studio.draw(ctx, visitor, foot, variations.get(visitor.member.id), visitor === inspected);
       });
     }, weeklyAppearance?.preset);
   }
   function positionCaption() {
     if (!inspected || !frame) return;
-    const [x,y] = project(inspected.x,1.63,inspected.z-.41);
+    const anchor = controls.get(inspected);
     const margin = caption.offsetWidth / 2 + 5;
-    caption.style.left = Math.max(margin,Math.min(width-margin,frame.ox+x*frame.scale)) + 'px';
-    caption.style.top = Math.min(height-3, Math.max(caption.offsetHeight+3,frame.oy+y*frame.scale-3)) + 'px';
+    caption.style.left = Math.max(margin,Math.min(width-margin,anchor.offsetLeft + anchor.offsetWidth / 2 + caption.offsetWidth / 2)) + 'px';
+    caption.style.top = Math.min(height-3, Math.max(caption.offsetHeight+3,anchor.offsetTop)) + 'px';
   }
   function inspect(desk, refresh = false) {
     if (inspected === desk && !refresh) return;
@@ -135,6 +137,13 @@ export function mountOffice(container, members, studio, {
     if (hostId != null) labels.push(t.helpVisiting(members.find(member => member.id === hostId).name));
     if (desk.away) labels.push(t.weeklyEmployee);
     button.setAttribute('aria-label', labels.join(' · '));
+    if (desk.member && !desk.away) {
+      const name = document.createElement('span');
+      name.className = 'avatar-name';
+      name.setAttribute('aria-hidden', 'true');
+      name.textContent = desk.member.name;
+      button.append(name);
+    }
     if (button.dataset.desk === pinnedDeskId) pinned = desk;
     button.setAttribute('aria-pressed', String(pinned === desk));
     stage.append(button);
@@ -172,11 +181,12 @@ export function mountOffice(container, members, studio, {
     canvas.height = Math.round(height * ratio);
     frame = officeFrame(width,height);
     for (const [desk,button] of controls) {
-      const [x,y] = project(desk.x, desk.kind === 'agent' ? .85 : .71,
+      const visitor = positions.get(desk.member?.id);
+      const [x,y] = visitor ? project(visitor.x, .71, visitor.z) : project(desk.x, desk.kind === 'agent' ? .85 : .71,
         desk.z + (desk.kind === 'manager' ? .55 : desk.kind === 'agent' ? 0 : -.18));
       button.style.left = frame.ox+x*frame.scale+'px';
       button.style.top = frame.oy+y*frame.scale+'px';
-      button.style.width = Math.max(24, (desk.kind === 'agent' ? .52 : .98) * frame.scale) + 'px';
+      button.style.width = Math.max(24, (desk.kind === 'agent' || visitor ? .52 : .98) * frame.scale) + 'px';
       button.style.height = Math.max(25, (desk.kind === 'agent' ? .72 : 1.42) * frame.scale) + 'px';
     }
     positionCaption();

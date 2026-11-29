@@ -5,6 +5,11 @@
   border: 0; border-radius: 35%; background: transparent; cursor: pointer;
 }
 .office-miniature .desk-person:focus-visible { outline: 2px solid #305f59; outline-offset: 2px; }
+.office-miniature .avatar-name {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+  padding: .08rem .3rem; border-radius: .25rem; background: #29443c; color: #fff9e9;
+  font: 600 .68rem/1.3 system-ui, sans-serif; white-space: nowrap; pointer-events: none;
+}
 .office-miniature .desk-signals {
   position: absolute; top: 80%; left: 50%; transform: translateX(-50%);
   display: grid; grid-template-columns: repeat(2, auto); gap: 1px; width: max-content;

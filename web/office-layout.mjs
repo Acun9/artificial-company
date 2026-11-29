@@ -32,6 +32,21 @@ export function helpVisits(desks, requests) {
   return visits;
 }
 
+export function visitorPositions(desks, visits) {
+  const employees = new Map(desks.filter(desk => desk.kind === 'employee').map(desk => [desk.member.id, desk]));
+  const positions = new Map();
+  const counts = new Map();
+  for (const [id] of employees) {
+    const hostId = visits.get(id);
+    const host = employees.get(hostId);
+    if (!host) continue;
+    const index = counts.get(hostId) ?? 0;
+    positions.set(id, { x: host.x + .74 + (index % 2) * .68, z: host.z - .62 - Math.floor(index / 2) * .53 });
+    counts.set(hostId, index + 1);
+  }
+  return positions;
+}
+
 export function officeDesks(members, managerDeskCount = 0, agents = [], weeklyRoles = [], weeklyRanking = []) {
   const desks = [];
   const owner = members.find(member => member.role === 'owner');
