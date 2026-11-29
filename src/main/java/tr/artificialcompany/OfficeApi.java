@@ -106,6 +106,13 @@ class OfficeApi {
         return Map.of("id", tasks.assign(user(request), input));
     }
 
+    @PostMapping("/members/{id}/default-reviewer")
+    Map<String, Object> updateDefaultReviewer(@PathVariable long id, @RequestBody ReviewerUpdate input,
+                                              HttpServletRequest request) {
+        tasks.updateDefaultReviewer(user(request), id, input.reviewerId());
+        return Map.of();
+    }
+
     @GetMapping("/tasks/{id}")
     Task get(@PathVariable long id, HttpServletRequest request) {
         return tasks.get(userAfterWeeklyRefresh(request), id);

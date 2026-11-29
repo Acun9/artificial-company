@@ -6,6 +6,40 @@ const base = process.env.AC_TEST_URL || 'http://127.0.0.1:18081';
 const unique = randomBytes(6).toString('hex');
 const password = randomBytes(18).toString('hex');
 
+test('the owner can save a default reviewer and a task keeps its own reviewer', async () => {
+  const owner = browserSession(), employee = browserSession(), outsider = browserSession();
+  const login = { username: 'review_employee_' + unique, password };
+  const company = { company: 'Review Studio', project: 'Office', name: 'Ada', password };
+  await owner('POST', '/register', { ...company, username: 'review_owner_' + unique });
+  await outsider('POST', '/register', { ...company, username: 'review_outsider_' + unique });
+  await owner('POST', '/members', { ...login, name: 'Can' });
+  await owner('POST', '/members', { username: 'review_peer_' + unique, password, name: 'Ece' });
+  await employee('POST', '/login', login);
+  const initial = await owner('GET', '/state');
+  const assignee = initial.members.find(member => member.name === 'Can');
+  const peer = initial.members.find(member => member.name === 'Ece');
+  const other = (await outsider('GET', '/state')).user;
+  assert.equal(assignee.defaultReviewerId, null);
+  const path = `/members/${assignee.id}/default-reviewer`;
+  await employee('POST', path, { reviewerId: peer.id }, 403);
+  await owner('POST', path, { reviewerId: other.id }, 400);
+  await owner('POST', path, { reviewerId: peer.id });
+  const task = await owner('POST', '/tasks', {
+    title: 'Review assignment', assigneeId: assignee.id, reviewerId: peer.id, dueDate: '2027-01-01',
+  });
+  const input = { title: 'Self review assignment', assigneeId: assignee.id, dueDate: '2027-01-01' };
+  await owner('POST', '/tasks', { ...input, reviewerId: other.id }, 400);
+  await owner('POST', path, { reviewerId: assignee.id });
+  const selfReview = await owner('POST', '/tasks', { ...input, reviewerId: assignee.id });
+  assert.equal((await employee('GET', `/tasks/${selfReview.id}`)).reviewerId, assignee.id);
+  await owner('POST', path, { reviewerId: initial.user.id });
+  const updated = await owner('GET', '/state');
+  assert.equal(updated.members.find(member => member.id === assignee.id).defaultReviewerId, initial.user.id);
+  assert.equal((await employee('GET', `/tasks/${task.id}`)).reviewerId, peer.id);
+  await owner('POST', path, { reviewerId: null });
+  assert.equal((await owner('GET', '/state')).members.find(member => member.id === assignee.id).defaultReviewerId, null);
+});
+
 function browserSession(language) {
   let cookie = '';
   return async (method, path, data, expected = 200) => {

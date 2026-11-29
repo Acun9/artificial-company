@@ -33,7 +33,7 @@ class OfficeAccess {
 
     Scope forUser(long id) {
         return db.query("""
-                SELECT m.id, m.name, m.role, m.username, m.weekly_candidate,
+                SELECT m.id, m.name, m.role, m.username, m.weekly_candidate, m.default_reviewer_id,
                        c.id AS company_id, c.name AS company_name, c.manager_desk_count,
                        p.id AS project_id, p.name AS project_name
                 FROM ac_member m
@@ -41,7 +41,8 @@ class OfficeAccess {
                 JOIN ac_project p ON p.id = m.project_id AND p.company_id = m.company_id
                 WHERE m.id = ?
                 """, (rs, row) -> new Scope(
-                        new Member(rs.getLong("id"), rs.getString("name"), rs.getString("role")),
+                        new Member(rs.getLong("id"), rs.getString("name"), rs.getString("role"),
+                                rs.getObject("default_reviewer_id", Long.class)),
                         new Named(rs.getLong("company_id"), rs.getString("company_name")),
                         new Named(rs.getLong("project_id"), rs.getString("project_name")),
                         rs.getInt("manager_desk_count"), rs.getString("username"), rs.getBoolean("weekly_candidate")

@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS ac_member (
 );
 
 ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS weekly_candidate boolean NOT NULL DEFAULT true;
+ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS default_reviewer_id bigint REFERENCES ac_member(id);
 
 CREATE TABLE IF NOT EXISTS ac_task (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS ac_task (
 );
 
 ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS initial_points integer CHECK (initial_points > 0);
+ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS reviewer_id bigint REFERENCES ac_member(id);
 ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS score_reason varchar(4000)
     CHECK ((initial_points IS NULL AND score_reason IS NULL)
         OR (initial_points IS NOT NULL AND score_reason IS NOT NULL AND length(trim(score_reason)) > 0));

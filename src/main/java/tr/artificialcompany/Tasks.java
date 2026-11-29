@@ -48,8 +48,9 @@ class Tasks {
     public State state(long userId) {
         Scope scope = access.forUser(userId);
         List<Member> members = db.query("""
-                SELECT id, name, role FROM ac_member WHERE company_id = ? AND project_id = ? ORDER BY id
-                """, (rs, row) -> new Member(rs.getLong("id"), rs.getString("name"), rs.getString("role")),
+                SELECT id, name, role, default_reviewer_id FROM ac_member WHERE company_id = ? AND project_id = ? ORDER BY id
+                """, (rs, row) -> new Member(rs.getLong("id"), rs.getString("name"), rs.getString("role"),
+                        rs.getObject("default_reviewer_id", Long.class)),
                 scope.company().id(), scope.project().id());
         List<WeeklyRole> weeklyRoles = access.weeklyRoles(scope);
         boolean weeklyReviewer = weeklyRoles.stream().anyMatch(role -> role.memberId() == userId);
@@ -72,7 +73,7 @@ class Tasks {
 
     private List<Task> visibleTasks(Scope scope, Long taskId, boolean weeklyReviewer) {
         String sql = """
-                SELECT t.id, t.title, t.description, t.assignee_id, t.due_date, t.status, t.version,
+                SELECT t.id, t.title, t.description, t.assignee_id, t.reviewer_id, t.due_date, t.status, t.version,
                        t.initial_points, t.score_reason, draft.id AS draft_id, draft.agent, draft.task_version AS draft_version,
                        draft.evidence_excerpt, draft.created_at AS draft_created_at, draft.current_submission,
                        e.status AS event_status, e.recorded_at, e.note, actor.name AS actor
@@ -111,7 +112,7 @@ class Tasks {
                         rs.getString("evidence_excerpt"), rs.getTimestamp("draft_created_at").toInstant(),
                         rs.getBoolean("current_submission"));
                 current = new Task(id, rs.getString("title"), rs.getString("description"), rs.getLong("assignee_id"),
-                        rs.getObject("due_date", LocalDate.class), rs.getString("status"),
+                        rs.getObject("reviewer_id", Long.class), rs.getObject("due_date", LocalDate.class), rs.getString("status"),
                         rs.getInt("version"), score, draft, new ArrayList<>(), new ArrayList<>());
                 tasks.add(current);
             }
@@ -163,14 +164,35 @@ class Tasks {
         if (!Boolean.TRUE.equals(canAssign)) {
             throw ApiFailure.invalid("task.assignee");
         }
+        validateReviewer(scope, input.reviewerId());
         long taskId = db.queryForObject("""
                 INSERT INTO ac_task (company_id, project_id, assignee_id, title, description, due_date, status, version,
-                                     initial_points, score_reason)
-                VALUES (?, ?, ?, ?, ?, ?, 'assigned', 0, ?, ?) RETURNING id
+                                     initial_points, score_reason, reviewer_id)
+                VALUES (?, ?, ?, ?, ?, ?, 'assigned', 0, ?, ?, ?) RETURNING id
                 """, Long.class, scope.company().id(), scope.project().id(), input.assigneeId(), title, description,
-                input.dueDate(), points, reason);
+                input.dueDate(), points, reason, input.reviewerId());
         addEvent(scope, taskId, 0, "assigned", "");
         return taskId;
+    }
+
+    @Transactional
+    public void updateDefaultReviewer(long userId, long employeeId, Long reviewerId) {
+        Scope scope = access.forUser(userId);
+        scope.requireOwner();
+        validateReviewer(scope, reviewerId);
+        int updated = db.update("""
+                UPDATE ac_member SET default_reviewer_id = ?
+                WHERE id = ? AND company_id = ? AND project_id = ? AND role = 'employee'
+                """, reviewerId, employeeId, scope.company().id(), scope.project().id());
+        if (updated == 0) throw ApiFailure.invalid("task.assignee");
+    }
+
+    private void validateReviewer(Scope scope, Long reviewerId) {
+        if (reviewerId == null) return;
+        Boolean exists = db.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM ac_member WHERE id = ? AND company_id = ? AND project_id = ?)
+                """, Boolean.class, reviewerId, scope.company().id(), scope.project().id());
+        if (!Boolean.TRUE.equals(exists)) throw ApiFailure.invalid("task.reviewer");
     }
 
     @Transactional

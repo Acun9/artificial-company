@@ -19,7 +19,7 @@ class WeeklySelectionTest {
         var start = Instant.parse("2026-11-22T21:00:00Z");
         var first = new WeeklyRole(11, 1, start, start.plusSeconds(604800), "", 20L, false);
         var second = new WeeklyRole(12, 2, start, start.plusSeconds(604800), "", 15L, false);
-        var scope = new OfficeAccess.Scope(new Member(11, "Ada", "employee"), new Named(1, "Office"),
+        var scope = new OfficeAccess.Scope(new Member(11, "Ada", "employee", null), new Named(1, "Office"),
                 new Named(2, "Project"), 2, "ada", true);
         class AppearanceData extends JdbcTemplate {
             String secondPreset;

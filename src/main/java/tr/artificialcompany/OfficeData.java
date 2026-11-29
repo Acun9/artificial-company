@@ -26,7 +26,8 @@ final class OfficeData {
     }
     record InitialScore(int points, String reason) {}
     record NewTask(String title, String description, Long assigneeId, LocalDate dueDate, JsonNode initialPoints,
-                   String scoreReason) {}
+                   String scoreReason, Long reviewerId) {}
+    record ReviewerUpdate(Long reviewerId) {}
     record Submission(String evidence, Integer version) {}
     record Review(String decision, String reason, Integer version) {}
     record OpenHelp(Long taskId, String summary) {}
@@ -55,10 +56,10 @@ final class OfficeData {
     record PublishAppearance(String preset) {}
     record WeeklyAppearance(String preset, String ownPreset, boolean canPublish) {}
 
-    record Member(long id, String name, String role) {}
+    record Member(long id, String name, String role, Long defaultReviewerId) {}
     record Named(long id, String name) {}
     record Event(String status, String actor, Instant at, String note) {}
-    record Task(long id, String title, String description, long assigneeId, LocalDate dueDate,
+    record Task(long id, String title, String description, long assigneeId, Long reviewerId, LocalDate dueDate,
                 String status, int version, InitialScore initialScore, AgentDraft agentDraft, List<AgentDraft> agentDrafts,
                 List<Event> history) {}
     record State(Member user, Named company, Named project, int managerDeskCount, List<Member> members, List<Task> tasks,
