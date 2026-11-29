@@ -47,7 +47,7 @@ An assigned agent can draft a submission summary from the task card. The local d
 
 The `AC_TRIAL_WEEKLY_ROLES` switch is off by default. The local trial uses the previous Monday–Sunday week in Istanbul. For example, points earned from Monday, November 16 through Sunday, November 22, 2026 determine the roles for November 23–29. Approved work and verified contributions earn points in that period. The two highest eligible scores earn weekly roles, with a lottery for ties. Employees can opt out on the **Team** page.
 
-An active weekly manager can review submitted tasks in their project and publish one of the shared seating presets. When both publish during their active terms, the first manager’s choice applies to the office. If only the second manager publishes, their choice applies. Until an active manager publishes, the office uses the active first manager’s most recently published preset from an earlier term in that project. If there is no such preset, the office uses the classic appearance.
+An active weekly manager can review submitted tasks in their project and publish one of the shared seating presets from their avatar menu, even when the office has zero manager desks. When both publish during their active terms, the first manager’s choice applies to the office. If only the second manager publishes, their choice applies. Until an active manager publishes, the office uses the active first manager’s most recently published preset from an earlier term in that project. If there is no such preset, the office uses the classic appearance.
 
 ## Local data
 

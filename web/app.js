@@ -192,14 +192,7 @@ function officePanel() {
   const hasEmployees = members.some(member => member.role === 'employee');
   const deskCount = officeDesks(members, managerDeskCount, agents).length;
   const appearance = state.weeklyAppearance;
-  const appearanceControl = appearance.canPublish ? `<form class="appearance-form" data-form="weekly-appearance">
-    <label class="layout-picker">${t.weeklyAppearance}
-      <select name="preset" required>${Object.entries(t.appearancePresets).map(([preset, label]) =>
-        `<option value="${preset}" ${preset === (appearance.ownPreset || appearance.preset) ? 'selected' : ''}>${label}</option>`).join('')}
-      </select>
-    </label>${submit(t.publishAppearance, 'secondary')}</form>` : '';
-  return `<section class="panel office-panel"><header class="panel-heading">${panelTitle('building', t.headquarters)}
-    ${appearanceControl}</header>
+  return `<section class="panel office-panel"><header class="panel-heading">${panelTitle('building', t.headquarters)}</header>
     <div class="office-stage" data-office-preset="${html(appearance.preset)}"><div class="office-canvas"></div></div>
     <footer class="office-footer"><span class="legend owner">${t.owner}</span>${hasEmployees ? `<span class="legend employee">${t.employee}</span>` : ''}
     ${managerDeskCount ? `<span class="legend manager">${t.managerDesks}</span>` : ''}
@@ -363,6 +356,16 @@ function officeLayoutDialog() {
     <select data-manager-desks ${working ? 'disabled' : ''}>
       ${[0, 1, 2].map(count => `<option value="${count}" ${count === state.managerDeskCount ? 'selected' : ''}>${count}</option>`).join('')}
     </select></label></div>`;
+}
+
+function appearanceDialog() {
+  const appearance = state.weeklyAppearance;
+  return `${dialogHeader(t.weeklyAppearance)}<form class="modal-body form-stack appearance-form" data-form="weekly-appearance">
+    <label class="field">${t.weeklyAppearance}
+      <select name="preset" required>${Object.entries(t.appearancePresets).map(([preset, label]) =>
+        `<option value="${preset}" ${preset === (appearance.ownPreset || appearance.preset) ? 'selected' : ''}>${label}</option>`).join('')}
+      </select>
+    </label>${formMessage()}${formFooter(t.publishAppearance)}</form>`;
 }
 
 function formMessage() {
@@ -573,6 +576,7 @@ function renderDialog(details) {
   const task = details.kind === 'detail' ? state.tasks.find(item => item.id === details.id) : null;
   dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog(details.assigneeId)
     : details.kind === 'office-layout' ? officeLayoutDialog()
+    : details.kind === 'weekly-appearance' ? appearanceDialog()
     : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}${button('logout', t.signOut, 'logout', 'secondary')}`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
     : details.kind === 'score-action' ? scoreDialog(details)
@@ -585,7 +589,8 @@ function openDialog(details, trigger) {
   activeDialog = details;
   renderDialog(details);
   dialog.showModal();
-  const initialField = { 'personal-settings': '[data-language]', 'office-layout': '[data-manager-desks]' }[details.kind];
+  const initialField = { 'personal-settings': '[data-language]', 'office-layout': '[data-manager-desks]',
+    'weekly-appearance': 'select[name="preset"]' }[details.kind];
   if (details.kind !== 'detail') dialog.querySelector(initialField || 'input')?.focus();
 }
 
@@ -637,23 +642,19 @@ function applyState(next) {
     boardOpen = false;
   }
   const focused = document.activeElement;
-  const appearanceForm = root.querySelector('.appearance-form');
-  const appearanceSelect = appearanceForm?.querySelector('select');
-  const appearancePublish = appearanceForm?.querySelector('button[type="submit"]');
-  const currentTerm = previous?.weeklyRoles.find(role => role.memberId === previous.user.id);
-  const nextTerm = next.weeklyRoles.find(role => role.memberId === next.user.id);
-  const sameAppearanceTerm = sameWorkspace && appearanceSelect && currentTerm && nextTerm
-    && currentTerm.startsAt === nextTerm.startsAt;
   state = next;
   renderWorkspace(sameWorkspace);
-  if (sameAppearanceTerm) {
-    const updated = root.querySelector('.appearance-form select');
-    if (updated && !working && !appearanceSelect.selectedOptions[0]?.defaultSelected) {
-      updated.value = appearanceSelect.value;
-    }
-    if (updated && appearanceSelect === focused) updated.focus({ preventScroll: true });
-    if (appearancePublish === focused) {
-      root.querySelector('.appearance-form button[type="submit"]')?.focus({ preventScroll: true });
+  if (activeDialog?.kind === 'weekly-appearance') {
+    if (!sameWorkspace || !next.weeklyAppearance.canPublish) closeDialog();
+    else {
+      const currentTerm = previous.weeklyRoles.find(role => role.memberId === next.user.id);
+      const nextTerm = next.weeklyRoles.find(role => role.memberId === next.user.id);
+      const select = dialog.querySelector('select[name="preset"]');
+      const saved = next.weeklyAppearance.ownPreset || next.weeklyAppearance.preset;
+      const edited = !select.selectedOptions[0]?.defaultSelected;
+      const value = !working && edited && currentTerm?.startsAt === nextTerm?.startsAt ? select.value : saved;
+      for (const option of select.options) option.defaultSelected = option.value === saved;
+      select.value = value;
     }
   }
   if (activeDialog?.kind === 'detail') {
@@ -963,6 +964,9 @@ document.addEventListener('click', event => {
       break;
     case 'office-layout':
       if (state.user.role === 'owner') openDialog({ kind: 'office-layout' }, target);
+      break;
+    case 'weekly-appearance':
+      if (state.weeklyAppearance.canPublish) openDialog({ kind: 'weekly-appearance' }, target);
       break;
     case 'assign-task': {
       const assignee = state.members.find(member => member.role === 'employee' && String(member.id) === target.dataset.assigneeId);

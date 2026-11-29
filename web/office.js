@@ -83,7 +83,10 @@ export function mountOffice(container, members, studio, {
       caption.textContent = pinned === desk && desk.member ? desk.member.name : button.getAttribute('aria-label');
       if (pinned === desk && user && desk.member && !desk.away) {
         const actions = [];
-        if (desk.member.id === user.id) actions.push(['personal-settings', t.personalSettings]);
+        if (desk.member.id === user.id) {
+          actions.push(['personal-settings', t.personalSettings]);
+          if (weeklyAppearance?.canPublish) actions.push(['weekly-appearance', t.weeklyAppearance]);
+        }
         if (user.role === 'owner') {
           if (desk.kind === 'owner') actions.unshift(['member', t.addEmployee]);
           else if (desk.member.role === 'employee') actions.push(['assign-task', t.assignTask]);

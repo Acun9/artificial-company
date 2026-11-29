@@ -773,7 +773,10 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await draftAgent.count(), 0, 'a weekly reviewer cannot draft a summary for a colleague’s task');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
-  const preset = employeeOffice.getByRole('combobox', { name: 'Ortak ofis görünümü' });
+  await employeeDesk(employee).click();
+  const appearanceAction = employeeOffice.locator('.desk-caption').getByRole('button', { name: 'Ortak ofis görünümü', exact: true });
+  await appearanceAction.click();
+  const preset = employeeDialog.getByRole('combobox', { name: 'Ortak ofis görünümü' });
   await preset.selectOption('garden');
   await preset.focus();
   sharedPreset = 'evening';
@@ -782,13 +785,23 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await preset.inputValue(), 'garden');
   assert.equal(await preset.evaluate(select => select === document.activeElement), true);
 
-  const publish = employeeOffice.locator('.appearance-form').getByRole('button');
+  const publish = employeeDialog.locator('.appearance-form button[type="submit"]');
   await publish.focus();
   sharedPreset = 'garden';
   await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
   await employeeOffice.locator('[data-office-preset="garden"]').waitFor();
   assert.equal(await publish.evaluate(button => button === document.activeElement), true,
     'the publish button keeps focus during the same weekly term');
+  let publishedPreset;
+  await employee.route('**/api/weekly-appearance', async route => {
+    publishedPreset = route.request().postDataJSON().preset;
+    sharedPreset = publishedPreset;
+    await route.fulfill({ json: {} });
+  }, { times: 1 });
+  await preset.selectOption('evening');
+  await publish.click();
+  await employeeOffice.locator('[data-office-preset="evening"]').waitFor();
+  assert.equal(publishedPreset, 'evening');
 
   startsAt = '2026-11-30T00:00:00+03:00';
   sharedPreset = 'classic';
@@ -799,6 +812,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   activeTerm = false;
   await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
   await preset.waitFor({ state: 'detached' });
+  await appearanceAction.waitFor({ state: 'detached' });
 
   await owner.bringToFront();
   await owner.getByRole('button', { name: 'Office', exact: true }).click();

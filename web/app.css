@@ -209,7 +209,6 @@ a:hover { color: #352342; }
 .agent-row button[aria-pressed="true"] { background: #e1efe5; color: #3a684e; }
 .team-participation { padding: 0 1.15rem 1rem; }
 .team-participation button[aria-pressed="true"] { background: #e1efe5; color: #3a684e; }
-.appearance-form { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
 .help-card .btn { justify-self: start; }
 .help-offers { display: grid; gap: .75rem; list-style: none; padding: 0; margin: 0; }
 .help-offers li { display: grid; gap: .35rem; padding-top: .65rem; border-top: 1px solid var(--line); }
