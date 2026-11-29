@@ -189,8 +189,21 @@ test('the owner and employee share the office layout and follow tasks at their d
   await office.getByText('1 desk', { exact: true }).waitFor();
   assert.equal(await office.locator('[data-desk]').count(), 1);
   await office.getByRole('button', { name: 'Shared worktable', exact: true }).click();
-  await owner.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
-  await owner.getByRole('button', { name: 'Office', exact: true }).click();
+  const board = owner.getByRole('navigation', { name: 'Shared worktable' });
+  const myTasks = board.getByRole('button', { name: 'My tasks', exact: true });
+  await myTasks.waitFor();
+  assert.equal(await myTasks.getAttribute('aria-current'), 'page');
+  for (const section of ['Help board', 'Performance']) {
+    const tab = board.getByRole('button', { name: section, exact: true });
+    await tab.click();
+    assert.equal(await tab.getAttribute('aria-current'), 'page');
+    await owner.getByRole('button', { name: 'Close board', exact: true }).click();
+    const table = office.getByRole('button', { name: 'Shared worktable', exact: true });
+    assert.equal(await table.evaluate(button => button === document.activeElement), true);
+    await table.click();
+    assert.equal(await myTasks.getAttribute('aria-current'), 'page');
+  }
+  await owner.getByRole('button', { name: 'Close board', exact: true }).click();
   await office.getByRole('button', { name: ownerName + ' · Company owner', exact: true }).waitFor();
   await owner.screenshot({ path: join(screenshotDir, 'office-owner.png'), fullPage: true });
   const ownerOnlyProjectPixels = await projectColorPixels(owner);

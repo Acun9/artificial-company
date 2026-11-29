@@ -39,7 +39,7 @@ export function mountOffice(container, members, studio, {
   if (table) {
     table.type = 'button';
     table.className = 'shared-table';
-    table.dataset.page = 'tasks';
+    table.dataset.board = 'tasks';
     table.setAttribute('aria-label', t.sharedTable);
     stage.append(table);
   }

@@ -30,6 +30,7 @@ const paths = {
 
 let state = null;
 let page = 'office';
+let boardOpen = false;
 let authMode = 'register';
 let activeDialog = null;
 let releaseOffice;
@@ -322,6 +323,7 @@ function renderWorkspace(preserveOfficeState = false) {
   releaseScene(preserveOfficeState && page === 'office');
   const user = state.user;
   const pages = t.pages;
+  const pageTitle = boardOpen && page === 'tasks' ? t.myTasks : pages[page];
   const subtitle = {
     office: t.officeIntro,
     tasks: user.role === 'owner' ? t.ownerTasksIntro : t.employeeTasksIntro,
@@ -330,7 +332,7 @@ function renderWorkspace(preserveOfficeState = false) {
     performance: t.performanceIntro,
     agents: t.agentsIntro,
   };
-  document.title = `${pages[page]} · ${state.company.name} · Artificial Company`;
+  document.title = `${pageTitle} · ${state.company.name} · Artificial Company`;
   root.innerHTML = `<div class="app-shell">
     <aside class="sidebar">${brand()}
       <div class="company-block"><span class="company-glyph">${icon('building')}</span><div class="company-info"><small>${t.company}</small><strong>${html(state.company.name)}</strong></div></div>
@@ -341,12 +343,19 @@ function renderWorkspace(preserveOfficeState = false) {
     </aside>
     <main class="workspace"><header class="topbar"><div class="breadcrumb"><span>${t.workspace}</span>${icon('chevron')}<strong>${pages[page]}</strong></div>
       <span class="project-tag" style="--project-color:${projectColor(state.project.id)}">${icon('folder')} ${html(state.project.name)}</span>${languagePicker()}</header>
-      <div class="page-body"><header class="page-heading"><div><p class="eyebrow">${html(state.company.name)}</p><h1>${pages[page]}</h1><p class="muted">${subtitle[page]}</p></div>${actions()}</header>
+      <div class="page-body">${boardOpen ? sharedBoardNavigation() : ''}<header class="page-heading"><div><p class="eyebrow">${html(state.company.name)}</p><h1>${pageTitle}</h1><p class="muted">${subtitle[page]}</p></div>${actions()}</header>
       ${page === 'office' ? `<div class="dashboard-grid">${officePanel()}${teamPanel()}</div>${taskPanel()}`
         : page === 'team' ? teamPanel() : page === 'help' ? helpPanel()
         : page === 'performance' ? performancePanel() : page === 'agents' ? agentsPanel() : taskPanel()}
       </div></main></div>`;
   if (page === 'office') startScene(state.members, { ...state, pinnedDeskId });
+}
+
+function sharedBoardNavigation() {
+  return `<div class="shared-board-navigation"><nav aria-label="${t.sharedTable}">
+    ${[['tasks', t.myTasks], ['help', t.sharedHelp], ['performance', t.pages.performance]].map(([id, label]) =>
+      `<button type="button" class="btn secondary" data-board="${id}" ${page === id ? 'aria-current="page"' : ''}>${label}</button>`).join('')}
+  </nav><button type="button" class="icon-button" data-board="office" aria-label="${t.closeBoard}">${icon('close')}</button></div>`;
 }
 
 function dialogHeader(title, subtitle = '') {
@@ -578,7 +587,7 @@ function openDialog(details, trigger) {
 
 function matchingButton(container, original) {
   if (!original?.dataset) return null;
-  for (const key of ['task', 'action', 'page', 'auth', 'desk', 'help', 'score', 'agentParent', 'agentReview', 'agentPermission']) {
+  for (const key of ['task', 'action', 'page', 'board', 'auth', 'desk', 'help', 'score', 'agentParent', 'agentReview', 'agentPermission']) {
     if (original.dataset[key] === undefined) continue;
     const attribute = key.replace(/[A-Z]/g, char => '-' + char.toLowerCase());
     const buttons = container.querySelectorAll(`button[data-${attribute}]`);
@@ -621,6 +630,7 @@ function applyState(next) {
   if (previous && (previous.user.id !== next.user.id || previous.company.id !== next.company.id)) {
     closeDialog();
     page = 'office';
+    boardOpen = false;
   }
   const focused = document.activeElement;
   const appearanceForm = root.querySelector('.appearance-form');
@@ -704,6 +714,7 @@ function showAuth(login = false) {
   if (dialog.open) closeDialog();
   state = null;
   page = 'office';
+  boardOpen = false;
   authMode = login ? 'login' : 'register';
   renderAuth();
 }
@@ -781,11 +792,14 @@ async function mutate(path, body, completed, form) {
   }
 }
 
-function showPage(id, trigger) {
+function showPage(id, trigger, fromBoard = !trigger && boardOpen) {
   if (!Object.hasOwn(t.pages, id)) return;
   page = id;
+  boardOpen = fromBoard && id !== 'office';
   renderWorkspace();
-  matchingButton(root, trigger)?.focus({ preventScroll: true });
+  const focus = id === 'office' && trigger?.dataset.board === 'office'
+    ? root.querySelector('.shared-table') : matchingButton(root, trigger);
+  focus?.focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
 }
 
@@ -891,6 +905,7 @@ document.addEventListener('click', event => {
   }
   if (target.dataset.action === 'retry') { sync(); return; }
   if (!state) return;
+  if (target.dataset.board) { showPage(target.dataset.board, target, true); return; }
   if (target.dataset.page) { showPage(target.dataset.page, target); return; }
   if (target.dataset.agentParent) {
     openDialog({ kind:'request-agent', clientKey:crypto.randomUUID(), parentId:Number(target.dataset.agentParent) }, target);

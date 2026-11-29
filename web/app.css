@@ -169,6 +169,9 @@ a:hover { color: #352342; }
 .project-tag .icon { width: .97rem; height: .97rem; color: var(--project-color); }
 .page-body { max-width: 100rem; margin: 0 auto; padding: clamp(1.6rem, 3vw, 3.1rem) var(--gutter) 3rem; }
 .page-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 1.15rem; margin-bottom: 1.7rem; }
+.shared-board-navigation { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; margin-bottom: 1.25rem; }
+.shared-board-navigation nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+.shared-board-navigation [aria-current="page"] { border-color: #654d7a; background: #e9def0; color: #3f2f4d; }
 .page-heading > div:first-child { min-width: 0; }
 .page-heading .eyebrow { overflow-wrap: anywhere; }
 .page-heading h1 { margin: .4rem 0 .28rem; font-size: clamp(2.25rem, 3.4vw, 3.5rem); font-weight: 660; letter-spacing: -.07em; line-height: 1.07; }
