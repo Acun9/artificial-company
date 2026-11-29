@@ -81,13 +81,17 @@ export function mountOffice(container, members, studio, {
     if (desk) {
       const button = controls.get(desk);
       caption.textContent = pinned === desk && desk.member ? desk.member.name : button.getAttribute('aria-label');
-      if (pinned === desk && desk.kind === 'owner' && desk.member.id === user?.id) {
-        const action = document.createElement('button');
-        action.type = 'button';
-        action.className = 'desk-action';
-        action.dataset.action = 'member';
-        action.textContent = t.addEmployee;
-        caption.append(action);
+      if (pinned === desk && user && desk.member?.id === user.id && !desk.away) {
+        const actions = [['personal-settings', t.personalSettings]];
+        if (desk.kind === 'owner') actions.unshift(['member', t.addEmployee]);
+        for (const [id, label] of actions) {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'desk-action';
+          action.dataset.action = id;
+          action.textContent = label;
+          caption.append(action);
+        }
       }
       if (desk.tasks?.length) {
         const list = document.createElement('ul');

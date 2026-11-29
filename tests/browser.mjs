@@ -32,6 +32,15 @@ function employeeDesk(page, name = employeeName) {
   return page.locator('.office-panel').getByRole('button', { name: new RegExp(name), includeHidden: true });
 }
 
+async function openPersonalSettings(page, locale) {
+  const avatar = employeeDesk(page);
+  if (await avatar.getAttribute('aria-pressed') !== 'true') await avatar.click();
+  await page.locator('.desk-caption').getByRole('button', {
+    name: locale === 'tr' ? 'Ayarlar' : 'Settings', exact: true,
+  }).click();
+  return page.getByRole('dialog');
+}
+
 async function projectColorPixels(page) {
   const color = await page.locator('.project-tag .icon').evaluate(icon =>
     getComputedStyle(icon).color.match(/\d+/g).map(Number));
@@ -193,10 +202,11 @@ test('the owner and employee share the office layout and follow tasks at their d
   const myTasks = board.getByRole('button', { name: 'My tasks', exact: true });
   await myTasks.waitFor();
   assert.equal(await myTasks.getAttribute('aria-current'), 'page');
-  for (const section of ['Help board', 'Performance']) {
+  for (const section of ['Help board', 'Performance', 'Team']) {
     const tab = board.getByRole('button', { name: section, exact: true });
     await tab.click();
     assert.equal(await tab.getAttribute('aria-current'), 'page');
+    if (section === 'Team') await owner.getByRole('heading', { name: /Project team/ }).waitFor();
     await owner.getByRole('button', { name: 'Close board', exact: true }).click();
     const table = office.getByRole('button', { name: 'Shared worktable', exact: true });
     assert.equal(await table.evaluate(button => button === document.activeElement), true);
@@ -250,6 +260,14 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.locator('.sidebar-user').getByText(employeeName).waitFor();
   const employeeOffice = employee.locator('.office-panel');
   await employeeOffice.getByText('2 masa', { exact: true }).waitFor();
+  let settings = await openPersonalSettings(employee, 'tr');
+  await settings.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+  await settings.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
+  await employee.reload();
+  settings = await openPersonalSettings(employee, 'tr');
+  assert.equal(await settings.getByRole('combobox', { name: 'Dil', exact: true }).inputValue(), 'tr');
+  await settings.getByRole('button', { name: 'Kapat', exact: true }).click();
+  await employee.keyboard.press('Escape');
   await employeeOffice.getByRole('img', { name: /1 mavi çalışan masası/ }).waitFor();
   assert.match(await employeeDesk(employee).getAttribute('aria-label'), new RegExp(projectName));
   assert.equal(await employee.getByRole('main').getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
@@ -792,6 +810,11 @@ test('the owner and employee share the office layout and follow tasks at their d
   await ownerDesk.focus();
   assert.ok(await owner.evaluate(() => window.avatarDrawCalls) > drawsBeforeRestore,
     'the same avatar pose uses WebGL again after the context is restored');
+  await employee.bringToFront();
+  await employee.getByRole('button', { name: 'Ofis', exact: true }).click();
+  settings = await openPersonalSettings(employee, 'tr');
+  await settings.getByRole('button', { name: 'Oturumu kapat', exact: true }).click();
+  await employee.locator('form').getByRole('button', { name: 'Oturum aç', exact: true }).waitFor();
   assert.deepEqual(errors, []);
 });
 

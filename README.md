@@ -10,7 +10,7 @@ Install JDK 17 or later, Maven, Node.js 22.12 or later, and the PostgreSQL serve
 2. When the console shows `Started ArtificialCompanyApplication`, open the [local office](http://127.0.0.1:8080).
 3. Keep the console open while you use the app. Press **Ctrl+C** there to stop it. The next time you run the launcher, choose **Sign in** to use your existing account.
 
-The web interface opens in English. To use Turkish, choose **Türkçe** from the **Language** menu on the sign-in screen or in the office. Your browser remembers the setting. Task descriptions, submissions and review notes stay in the language they were written in.
+The web interface opens in English. Choose **Türkçe** from **Language** on the sign-in screen or under **Settings** in your avatar menu. Your browser remembers the setting. **Settings** also has **Sign out**. Task descriptions, submissions and review notes stay in the language they were written in.
 
 To build the JAR from a fresh copy, run `npm.cmd ci`, then `npm.cmd run build`, then `mvn.cmd package` in the project folder. Maven includes the generated `web/dist` directory in the JAR. The launcher handles these steps automatically. The app generates its avatars in the browser.
 
@@ -27,7 +27,7 @@ Open a regular browser window for the owner and a private window or another brow
 | 5 | Employee | Read the review note, add a link as your submission evidence and select **Submit work** again. |
 | 6 | Owner | Enter a review note and select **Approve**. Refresh both windows and reopen the task. Both accounts see **Approved** and the five events, from assignment through approval. |
 
-Select the oval shared worktable to open **My tasks**. Switch to **Help board** or **Performance** from the same board. When you close and reopen the board, it starts on **My tasks**. Find Alex’s blue desk by its project color. As the task moves from **Assigned** to **In review**, **Changes requested** and **Approved**, the desk and the task card update together. Hover over, focus or select the desk to read its status. When Alex has several tasks, the desk shows a count for each status. The owner can inspect everyone’s work on the project. Employees can inspect their own work.
+Select the oval shared worktable to open **My tasks**. Switch to **Help board**, **Performance**, or **Team** from the same board. When you close and reopen the board, it starts on **My tasks**. Find Alex’s blue desk by its project color. As the task moves from **Assigned** to **In review**, **Changes requested** and **Approved**, the desk and the task card update together. Hover over, focus or select the desk to read its status. When Alex has several tasks, the desk shows a count for each status. The owner can inspect everyone’s work on the project. Employees can inspect their own work.
 
 The owner can set **Manager desks** to 0, 1 or 2 in **Head office**. Everyone sees the same layout within a few seconds or when they switch back to the office. With six employees, the office has seven desks before adding the manager desks, eight with one, and nine with both. Active weekly managers occupy these desks when weekly roles are enabled.
 

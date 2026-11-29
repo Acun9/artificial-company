@@ -353,7 +353,7 @@ function renderWorkspace(preserveOfficeState = false) {
 
 function sharedBoardNavigation() {
   return `<div class="shared-board-navigation"><nav aria-label="${t.sharedTable}">
-    ${[['tasks', t.myTasks], ['help', t.sharedHelp], ['performance', t.pages.performance]].map(([id, label]) =>
+    ${[['tasks', t.myTasks], ['help', t.sharedHelp], ['performance', t.pages.performance], ['team', t.pages.team]].map(([id, label]) =>
       `<button type="button" class="btn secondary" data-board="${id}" ${page === id ? 'aria-current="page"' : ''}>${label}</button>`).join('')}
   </nav><button type="button" class="icon-button" data-board="office" aria-label="${t.closeBoard}">${icon('close')}</button></div>`;
 }
@@ -571,6 +571,7 @@ function renderDetail(task, versionChanged) {
 function renderDialog(details) {
   const task = details.kind === 'detail' ? state.tasks.find(item => item.id === details.id) : null;
   dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog()
+    : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}${button('logout', t.signOut, 'logout', 'secondary')}`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
     : details.kind === 'score-action' ? scoreDialog(details)
     : details.kind === 'request-agent' ? agentRequestDialog(details)
@@ -582,7 +583,7 @@ function openDialog(details, trigger) {
   activeDialog = details;
   renderDialog(details);
   dialog.showModal();
-  if (details.kind !== 'detail') dialog.querySelector('input')?.focus();
+  if (details.kind !== 'detail') dialog.querySelector(details.kind === 'personal-settings' ? '[data-language]' : 'input')?.focus();
 }
 
 function matchingButton(container, original) {
@@ -951,6 +952,9 @@ document.addEventListener('click', event => {
       break;
     case 'member':
       openDialog({ kind: 'member' }, target);
+      break;
+    case 'personal-settings':
+      openDialog({ kind: 'personal-settings' }, target);
       break;
     case 'task':
       openDialog(state.members.some(m => m.role === 'employee') ? { kind: 'task' } : { kind: 'member', thenTask: true }, target);
