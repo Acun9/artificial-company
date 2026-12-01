@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS ac_company (
 
 ALTER TABLE ac_company ADD COLUMN IF NOT EXISTS manager_desk_count smallint
     NOT NULL DEFAULT 0 CHECK (manager_desk_count BETWEEN 0 AND 2);
+ALTER TABLE ac_company ADD COLUMN IF NOT EXISTS guided_setup boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS ac_project (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -18,7 +19,7 @@ CREATE TABLE IF NOT EXISTS ac_member (
     company_id bigint NOT NULL,
     project_id bigint NOT NULL,
     name varchar(100) NOT NULL,
-    username varchar(100) NOT NULL UNIQUE,
+    username varchar(254) NOT NULL UNIQUE,
     password_hash text NOT NULL,
     role varchar(16) NOT NULL CHECK (role IN ('owner', 'employee')),
     FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id),
@@ -26,6 +27,7 @@ CREATE TABLE IF NOT EXISTS ac_member (
 );
 
 ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS weekly_candidate boolean NOT NULL DEFAULT true;
+ALTER TABLE ac_member ALTER COLUMN username TYPE varchar(254);
 ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS default_reviewer_id bigint REFERENCES ac_member(id);
 
 CREATE TABLE IF NOT EXISTS ac_task (
@@ -49,6 +51,20 @@ ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS score_reason varchar(4000)
         OR (initial_points IS NOT NULL AND score_reason IS NOT NULL AND length(trim(score_reason)) > 0));
 
 CREATE INDEX IF NOT EXISTS ac_task_project ON ac_task(company_id, project_id, assignee_id);
+
+CREATE TABLE IF NOT EXISTS ac_office_file_pickup (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    member_id bigint NOT NULL,
+    files integer NOT NULL CHECK (files > 0),
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    FOREIGN KEY (member_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id)
+);
+
+ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS file_pickup_id bigint REFERENCES ac_office_file_pickup(id);
+ALTER TABLE ac_task ADD COLUMN IF NOT EXISTS file_waiting boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS ac_office_file_pickup_recent ON ac_office_file_pickup(company_id, project_id, recorded_at);
 
 ALTER TABLE ac_task DROP CONSTRAINT IF EXISTS ac_task_status_check,
     ADD CONSTRAINT ac_task_status_check CHECK (status IN ('assigned','working','submitted','returned','approved'));
@@ -231,4 +247,30 @@ CREATE TABLE IF NOT EXISTS ac_weekly_trial_appearance (
     published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (member_id, starts_at),
     FOREIGN KEY (member_id, starts_at) REFERENCES ac_weekly_trial_term(member_id, starts_at)
+);
+
+CREATE TABLE IF NOT EXISTS ac_company_github (
+    company_id bigint PRIMARY KEY REFERENCES ac_company(id) ON DELETE CASCADE,
+    github_id bigint NOT NULL CHECK (github_id > 0),
+    login varchar(100) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ac_profile (
+    member_id bigint PRIMARY KEY REFERENCES ac_member(id) ON DELETE CASCADE,
+    first_name text NOT NULL,
+    last_name text NOT NULL,
+    title text NOT NULL,
+    gender text NOT NULL,
+    age smallint NOT NULL CHECK (age BETWEEN 1 AND 125),
+    nationality text NOT NULL,
+    country text NOT NULL,
+    city text NOT NULL,
+    communication text NOT NULL,
+    hair_style text NOT NULL,
+    hair text NOT NULL,
+    skin text NOT NULL,
+    shirt text NOT NULL,
+    bottom_style text NOT NULL,
+    bottom text NOT NULL,
+    shoes text NOT NULL
 );

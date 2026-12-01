@@ -6,6 +6,16 @@ import org.springframework.http.HttpStatus;
 
 class OfficeFieldsTest {
     @Test
+    void emailAddressesUseTheExistingCaseInsensitiveLoginNamespace() {
+        String email = "  Ada+Office@Example.Org  ";
+        assertEquals("ada+office@example.org", OfficeFields.accountEmail(email));
+        assertEquals(OfficeFields.username(email, false), OfficeFields.accountEmail(email));
+        assertThrows(ApiFailure.class, () -> OfficeFields.accountEmail("ada"));
+        assertThrows(ApiFailure.class, () -> OfficeFields.accountEmail("a b@example.org"));
+        assertThrows(ApiFailure.class, () -> OfficeFields.accountEmail("a@-example.org"));
+    }
+
+    @Test
     void pastedSpacesCannotServeAsTaskEvidenceOrAReviewReason() {
         var error = assertThrows(ApiFailure.class,
                 () -> OfficeFields.text(" \u00a0\t\u202f ", "evidence", 4000, true));

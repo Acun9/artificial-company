@@ -36,7 +36,7 @@ const seatingThemes = {
     seam:'#bea9c3', rug:['#918aa4','#beb3c3'] },
 };
 
-export function paintOffice(ctx, frame, desks, avatar, preset) {
+export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0, setupOffice = false, modernOffice = false) {
   const seating = seatingThemes[preset] || seatingThemes.classic;
   ctx.save();
   ctx.translate(frame.ox, frame.oy);
@@ -274,6 +274,7 @@ export function paintOffice(ctx, frame, desks, avatar, preset) {
     const surface = owner ? oak : manager ? brass : ['#94b9c3','#5d8fa6','#4c798b'];
     box(x-w/2,.7,z,w,.096,d,surface);
     const sy=.797;
+    if (desk.workingFiles) taskFiles(x + w / 2 - .42, sy, z + .20, desk.workingFiles);
     if (desk.projectColor) {
       ground(x-w/2+.03,z+.03,.28,d-.06,desk.projectColor,sy+.002);
     }
@@ -284,6 +285,11 @@ export function paintOffice(ctx, frame, desks, avatar, preset) {
     box(x-w/2+.112,sy+.034,z+.4,.21,.012,.25,['#e8d8b3','#c0ad8a','#c5b393']);
     cylinder(x+w/2-.19,sy,z+.52,.080,.128,'#ded8b4',owner?'#638378':'#d6b38e',.069);
     spot(x+w/2-.19,sy+.13,z+.52,.055,.022,'#75664d');
+  }
+  function taskFiles(x, y, z, count) {
+    for (let index = 0; index < Math.min(count, 4); index++) {
+      box(x, y + index * .038, z, .33, .035, .24, ['#f0d7a0', '#c49158', '#a46d3f']);
+    }
   }
   function agentDesk(desk) {
     const { x, z, facesAisle } = desk;
@@ -350,14 +356,21 @@ export function paintOffice(ctx, frame, desks, avatar, preset) {
   for(let i=0;i<3;i++) windowUnit(1.14+i*2.1,1.86,i*16+9);
   poster(8.26,2.12,.065,.68,.89,true,0);
   poster(9.14,2.07,.065,.51,.69,true,1);
-  poster(.06,2.20,5.12,.95,1.22,false,0);
+  if (setupOffice || modernOffice) {
+    wallPane(.09, 2.12, 3.45, 1.14, 2.12, false, (width, height) => {
+      rect(0, 0, width, height, trim[1]);
+      rect(.06, .06, width - .12, height - .06, '#ab805b');
+      rect(.16, .17, width - .32, .62, '#b7d2c8');
+      rect(.84, 1.05, .15, .045, brass[0]);
+    });
+  } else poster(.06,2.20,5.12,.95,1.22,false,0);
   rug(7.27,1.03,3.05,1.78,...seating.rug);
   rug(7.80,4.09,2.75,2.34,'#bb9170','#d9ba94');
 
   const objects = [];
   const add=(x,z,draw)=>objects.push({order:depth(x,z),draw});
   const { x, z, height, radiusX, radiusZ } = sharedTable;
-  add(x, z, () => {
+  if (!setupOffice) add(x, z, () => {
     shadow(x, z, radiusX, radiusZ, .16);
     for (const offset of [-.8, .8]) {
       box(x + offset - .07, .03, z - .07, .14, height - .1, .14, darkWood);
@@ -369,10 +382,11 @@ export function paintOffice(ctx, frame, desks, avatar, preset) {
     oval(0, .07, radiusX, radiusZ, darkWood[2]);
     oval(0, 0, radiusX, radiusZ, oak[0]);
     ctx.restore();
+    taskFiles(x - .25, height, z, waitingFiles);
   });
-  if (!desks.some(desk => desk.kind === 'agent')) add(.42,3.28,shelves);
+  if (!setupOffice && !modernOffice && !desks.some(desk => desk.kind === 'agent')) add(.42,3.28,shelves);
   add(3.71,.60,cabinet);
-  add(sharedAgentDesk.x, sharedAgentDesk.z, () => {
+  if (!setupOffice && !modernOffice) add(sharedAgentDesk.x, sharedAgentDesk.z, () => {
     const { x, z, height, width, depth } = sharedAgentDesk;
     const left = x - width / 2, back = z - depth / 2;
     const tabletop = ['#89b5a0', '#669584', '#4c7465'];

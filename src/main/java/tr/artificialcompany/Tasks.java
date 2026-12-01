@@ -59,7 +59,62 @@ class Tasks {
         return new State(scope.user(), scope.company(), scope.project(), scope.managerDeskCount(),
                 members, tasks, help.list(scope), performance.list(scope),
                 scoreReviews.list(scope), agents.desks(scope), agents.ownRequests(scope), agents.controls(scope), weeklyRoles,
-                access.candidacy(scope), access.weeklyRanking(scope), weeklySelection.appearance(scope, weeklyRoles));
+                access.candidacy(scope), access.weeklyRanking(scope), weeklySelection.appearance(scope, weeklyRoles),
+                recentFilePickups(scope), workFiles(scope));
+    }
+
+    private List<WorkFiles> workFiles(Scope scope) {
+        return db.query("""
+                SELECT assignee_id, max(id) AS newest_task_id,
+                       count(*) FILTER (WHERE status = 'assigned' OR (status = 'working' AND file_waiting)) AS waiting,
+                       count(*) FILTER (WHERE status = 'working' AND NOT file_waiting) AS working,
+                       count(*) FILTER (WHERE status = 'working' AND file_waiting) AS pending
+                FROM ac_task WHERE company_id = ? AND project_id = ? GROUP BY assignee_id ORDER BY assignee_id
+                """, (row, index) -> new WorkFiles(row.getLong("assignee_id"), row.getLong("newest_task_id"),
+                        row.getInt("waiting"), row.getInt("working"), row.getInt("pending")), scope.company().id(), scope.project().id());
+    }
+
+    private List<FilePickup> recentFilePickups(Scope scope) {
+        return db.query("""
+                SELECT id, member_id, files FROM ac_office_file_pickup
+                WHERE company_id = ? AND project_id = ? AND recorded_at >= clock_timestamp() - interval '1 minute'
+                ORDER BY id
+                """, (row, index) -> new FilePickup(row.getLong("id"), row.getLong("member_id"), row.getInt("files")),
+                scope.company().id(), scope.project().id());
+    }
+
+    @Transactional
+    public void pickUpFiles(long userId, List<Long> taskIds) {
+        Scope scope = access.forUser(userId);
+        if (taskIds == null || taskIds.isEmpty() || taskIds.stream().anyMatch(id -> id == null || id < 1)) {
+            throw ApiFailure.invalid("office.filesUnavailable");
+        }
+        List<Long> pending = new ArrayList<>();
+        for (Long taskId : taskIds.stream().distinct().sorted().toList()) {
+            var task = db.query("""
+                    SELECT file_waiting FROM ac_task
+                    WHERE id = ? AND company_id = ? AND project_id = ? AND assignee_id = ? AND status = 'working'
+                    FOR UPDATE
+                    """, (row, index) -> row.getBoolean("file_waiting"),
+                    taskId, scope.company().id(), scope.project().id(), userId);
+            if (task.isEmpty()) throw ApiFailure.invalid("office.filesUnavailable");
+            if (task.get(0)) pending.add(taskId);
+        }
+        if (pending.isEmpty()) return;
+        long pickupId = db.queryForObject("""
+                INSERT INTO ac_office_file_pickup (company_id, project_id, member_id, files)
+                VALUES (?, ?, ?, ?) RETURNING id
+                """, Long.class, scope.company().id(), scope.project().id(), userId, pending.size());
+        for (Long taskId : pending) db.update("UPDATE ac_task SET file_pickup_id = ?, file_waiting = false WHERE id = ?", pickupId, taskId);
+    }
+
+    @Transactional
+    public int restoreDeskFiles(long userId) {
+        Scope scope = access.forUser(userId);
+        return db.update("""
+                UPDATE ac_task SET file_waiting = false
+                WHERE company_id = ? AND project_id = ? AND assignee_id = ? AND status = 'working' AND file_waiting
+                """, scope.company().id(), scope.project().id(), userId);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -255,7 +310,8 @@ class Tasks {
         if (!allowed) {
             throw new ApiFailure(HttpStatus.CONFLICT, "task.invalidTransition");
         }
-        db.update("UPDATE ac_task SET status = ?, version = version + 1 WHERE id = ?", next, taskId);
+        db.update("UPDATE ac_task SET status = ?, version = version + 1, file_waiting = ? WHERE id = ?",
+                next, next.equals("working"), taskId);
         addEvent(scope, taskId, before.version() + 1, next, note);
     }
 

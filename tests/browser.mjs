@@ -19,6 +19,34 @@ const returnReason = 'Please include a link to the revised message.';
 const revisedEvidence = 'https://example.org/submissions/welcome';
 const approvalReason = 'I checked the revised message and its link.';
 
+test('a new owner resumes company setup after signing in again', async t => {
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL });
+  const email = randomUUID() + '@example.org';
+  const password = randomBytes(16).toString('hex');
+  await page.goto('/');
+  const form = page.locator('form[data-form="register"]');
+  await fillFields(form, { 'Company name': 'Setup office', 'Project name': 'First project',
+    'Full name': ownerName, Email: email, Password: password });
+  await form.locator('[type="submit"]').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('heading', { name: 'Company setup' }).waitFor();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  const login = page.locator('form[data-form="login"]');
+  await login.locator('[autocomplete="username"]').fill(email);
+  await login.locator('[type="password"]').fill(password);
+  await login.locator('[type="submit"]').click();
+  await dialog.getByRole('heading', { name: 'Company setup' }).waitFor();
+  await dialog.locator('#dialog-language-select').selectOption('tr');
+  await dialog.getByRole('heading', { name: 'Şirket kurulumu' }).waitFor();
+  await page.reload();
+  await dialog.getByRole('heading', { name: 'Şirket kurulumu' }).waitFor();
+  assert.equal(await page.locator('.office-panel [data-desk]').count(), 0);
+});
+
 async function fillFields(container, fields) {
   for (const [label, value] of Object.entries(fields)) {
     await container.getByLabel(label, { exact: true }).fill(value);
@@ -96,7 +124,7 @@ async function assignTask(owner, taskTitle, assignee, defaultReviewer = '', revi
   await owner.keyboard.press('Escape');
 }
 
-async function addEmployee(owner, name, username, password) {
+async function addEmployee(owner, name, email, password) {
   const avatar = owner.locator('.office-miniature [data-desk-kind="owner"]');
   await avatar.click();
   const action = owner.locator('.desk-caption').getByRole('button', { name: 'Add employee', exact: true });
@@ -106,7 +134,7 @@ async function addEmployee(owner, name, username, password) {
   await avatar.click();
   await action.click();
   const dialog = owner.getByRole('dialog');
-  await fillFields(dialog, { 'Full name': name, Username: username, Password: password });
+  await fillFields(dialog, { 'Full name': name, Email: email, Password: password });
   await dialog.getByRole('button', { name: 'Add employee', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   await avatar.focus();
@@ -204,18 +232,19 @@ test('the owner and employee share the office layout and follow tasks at their d
   }
   const suffix = randomBytes(8).toString('hex');
   const password = randomBytes(18).toString('hex');
-  const employeeUser = 'ipek_' + suffix;
+  const employeeUser = 'ipek_' + suffix + '@example.org';
 
   const owner = await newSession('tr-TR');
   const auth = owner.locator('form');
   await owner.getByRole('group').getByRole('button', { name: 'Create a company', exact: true }).waitFor();
   await auth.getByLabel('Company name', { exact: true }).waitFor();
   await owner.screenshot({ path: join(screenshotDir, 'registration.png'), fullPage: true });
-  await fillFields(auth, {
-    'Company name': 'Cedar Studio', 'Project name': projectName, 'Full name': ownerName,
-    Username: 'alex_' + suffix, Password: password,
-  });
-  await auth.getByRole('button', { name: 'Create company', exact: true }).click();
+  await auth.getByLabel('Email', { exact: true }).waitFor();
+  // Exercise the existing office against a legacy fixture without an external GitHub account.
+  assert.equal((await owner.request.post('/api/register', { data: {
+    company: 'Cedar Studio', project: projectName, name: ownerName, username: 'alex_' + suffix, password,
+  } })).ok(), true);
+  await owner.reload();
   const office = owner.locator('.office-panel');
   await office.waitFor();
   assert.deepEqual(await office.locator('canvas').evaluate(canvas => {
@@ -274,12 +303,12 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await language.inputValue(), 'tr');
   await employee.getByRole('group').getByRole('button', { name: 'Giriş yap', exact: true }).click();
   const login = employee.locator('form');
-  await fillFields(login, { 'Kullanıcı adı': employeeUser, Parola: password + '-incorrect' });
+  await fillFields(login, { 'E-posta veya kullanıcı adı': employeeUser, Parola: password + '-incorrect' });
   await login.getByRole('button', { name: 'Oturum aç', exact: true }).click();
   const loginError = login.getByRole('alert', { includeHidden: true });
-  await loginError.filter({ hasText: 'Kullanıcı adı veya parola hatalı.' }).waitFor();
+  await loginError.filter({ hasText: 'Giriş bilgileri hatalı.' }).waitFor();
   await language.selectOption('en');
-  assert.equal(await loginError.textContent(), 'Incorrect username or password.',
+  assert.equal(await loginError.textContent(), 'Incorrect sign-in details.',
     'an unsuccessful login keeps its warning in the selected language');
   assert.equal(await loginError.isVisible(), true);
   await employee.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
@@ -333,6 +362,13 @@ test('the owner and employee share the office layout and follow tasks at their d
   await expectStatus(employee, 'Atandı');
   const employeeDialog = employee.getByRole('dialog');
   await employeeDialog.getByRole('button', { name: 'Göreve başla', exact: true }).click();
+  await expectStatus(employee, 'Çalışılıyor');
+  await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
+  await employee.getByRole('button', { name: 'Panoyu kapat', exact: true }).click();
+  await employeeOffice.locator('[data-carrying-files="1"]').waitFor();
+  await employeeOffice.locator('[data-desk-files="1"]').waitFor();
+  await openBoard(employee);
+  await taskButton(employee).click();
   await expectStatus(employee, 'Çalışılıyor');
   await employeeDialog.getByRole('heading', { name: 'Başlangıç puanı · 5' }).waitFor();
   await employeeDialog.getByText('Draft plus review', { exact: true }).waitFor();
@@ -403,7 +439,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   }
   const team = ['Sam', 'Casey', 'Morgan Lee', 'Jo', 'Riley'];
   for (const [index, name] of team.entries()) {
-    await addEmployee(owner, name, 'employee' + index + '_' + suffix, password);
+    await addEmployee(owner, name, 'employee' + index + '_' + suffix + '@example.org', password);
     const employeeCount = index + 2;
     await office.getByRole('img', { name: new RegExp(employeeCount + ' blue employee desks') }).waitFor();
     await office.and(owner.locator(`[data-desk-count="${employeeCount + 1}"]`)).waitFor();
@@ -477,7 +513,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   const helper = await newSession('en-US');
   await helper.getByRole('group').getByRole('button', { name: 'Sign in', exact: true }).click();
   const helperLogin = helper.locator('form');
-  await fillFields(helperLogin, { Username: 'employee0_' + suffix, Password: password });
+  await fillFields(helperLogin, { 'Email or username': 'employee0_' + suffix + '@example.org', Password: password });
   await helperLogin.getByRole('button', { name: 'Sign in', exact: true }).click();
   await openBoard(helper, 'help');
   await helper.getByRole('button', { name: 'Offer help', exact: true }).click();
@@ -504,7 +540,7 @@ test('the owner and employee share the office layout and follow tasks at their d
 
   const secondHelper = await browser.newContext({ baseURL });
   assert.equal((await secondHelper.request.post('/api/login', {
-    data: { username: 'employee1_' + suffix, password },
+    data: { email: 'employee1_' + suffix + '@example.org', password },
   })).ok(), true);
   const secondOffer = 'I can check the links.';
   assert.equal((await secondHelper.request.post(`/api/help/${requestForGuide.taskId}/offers`, {
@@ -897,6 +933,70 @@ test('the owner and employee share the office layout and follow tasks at their d
   await settings.getByRole('button', { name: 'Oturumu kapat', exact: true }).click();
   await employee.locator('form').getByRole('button', { name: 'Oturum aç', exact: true }).waitFor();
   assert.deepEqual(errors, []);
+});
+
+test('a worktable pickup carries two files together and leaves a colleague’s file waiting', { timeout: 60_000 }, async t => {
+  const browser = await chromium.launch({
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  t.after(() => browser.close());
+  const owner = await browser.newPage({ baseURL });
+  const worker = await browser.newPage({ baseURL });
+  const suffix = randomBytes(6).toString('hex');
+  const password = randomBytes(16).toString('hex');
+  const workerLogin = { username: 'pickup_worker_' + suffix, password };
+  async function post(page, path, data) {
+    const response = await page.request.post('/api/' + path, { data });
+    assert.equal(response.ok(), true, path);
+  }
+  await post(owner, 'register', { company: 'Pickup office', project: 'Files', name: 'Ada', username: 'pickup_owner_' + suffix, password });
+  await post(owner, 'members', { ...workerLogin, name: 'Can' });
+  await post(owner, 'members', { username: 'pickup_peer_' + suffix, password, name: 'Ece' });
+  const snapshot = await (await owner.request.get('/api/state')).json();
+  async function assign(title, member) {
+    await post(owner, 'tasks', { title, assigneeId: snapshot.members.find(person => person.name === member).id,
+      dueDate: '2027-01-15', reviewerId: snapshot.user.id });
+  }
+  await owner.goto('/');
+  const stack = owner.locator('.office-miniature');
+  await stack.waitFor();
+  await assign('First pickup', 'Can');
+  await owner.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await owner.locator('[data-desk-kind="owner"][data-carrying-files="1"]').waitFor();
+  await assign('Second pickup', 'Can');
+  await assign('Waiting for Ece', 'Ece');
+  await post(worker, 'login', workerLogin);
+  await worker.goto('/');
+  await openBoard(worker);
+  const dialog = worker.getByRole('dialog');
+  async function start(title) {
+    await worker.getByRole('button', { name: new RegExp(title) }).click();
+    await dialog.getByRole('button', { name: 'Start task', exact: true }).click();
+    await expectStatus(worker, 'In progress');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await start('First pickup');
+  await start('Second pickup');
+  const before = await (await worker.request.get('/api/state')).json();
+  assert.equal(before.tasks.filter(task => task.status === 'working').length, 2);
+  assert.deepEqual(before.filePickups, []);
+  assert.equal(before.workFiles.reduce((total, files) => total + files.waiting, 0), 3);
+  await worker.getByRole('button', { name: 'Close board', exact: true }).click();
+  const avatar = employeeDesk(worker, 'Can');
+  await avatar.and(worker.locator('[data-carrying-files="2"]')).waitFor();
+  await owner.bringToFront();
+  await owner.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await employeeDesk(owner, 'Can').and(owner.locator('[data-carrying-files="2"]')).waitFor();
+  await stack.and(owner.locator('[data-waiting-files="1"]')).waitFor();
+  await assign('Resume after closing', 'Can');
+  await worker.bringToFront();
+  await openBoard(worker);
+  await start('Resume after closing');
+  await worker.reload();
+  await avatar.and(worker.locator('[data-desk-files="3"][data-carrying-files="0"]')).waitFor();
+  await openBoard(worker);
+  await worker.getByRole('button', { name: /Resume after closing.*In progress/ }).waitFor();
 });
 
 test('the office preview renders avatars after WebGL setup fails', async t => {

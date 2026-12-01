@@ -31,6 +31,8 @@ const paths = {
 let state = null;
 let page = 'office';
 let boardOpen = false;
+const pendingFilePickups = new Set();
+const officeFileTrips = new Map();
 let authMode = 'register';
 let activeDialog = null;
 let releaseOffice;
@@ -40,6 +42,9 @@ let working = false;
 let toastTimer;
 let focusAfterDialog;
 let connectionError;
+let pendingSetup = null;
+let profile;
+let arrivingAt;
 
 function html(value) {
   return String(value ?? '').replace(/[&<>"']/g, char =>
@@ -128,7 +133,9 @@ function renderAuth() {
       <form class="form-stack" data-form="${authMode}">
         ${register ? `<div class="form-grid two">${field('company', t.companyName, 'text', 'autocomplete="organization"', t.companyName)}${field('project', t.projectName, 'text', '', t.firstProject)}</div>
         ${field('name', t.fullName, 'text', 'autocomplete="name"', t.yourName)}` : ''}
-        ${field('username', t.username, 'text', 'autocomplete="username" autocapitalize="none" spellcheck="false"', t.yourUsername)}
+        ${register
+          ? field('email', t.email, 'email', 'autocomplete="email" maxlength="254"')
+          : field('username', t.loginIdentifier, 'text', 'autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"')}
         ${field('password', t.password, 'password', register ? 'autocomplete="new-password" minlength="8"' : 'autocomplete="current-password"', register ? t.minPassword : t.yourPassword)}
         <p class="form-message" role="alert" hidden></p>
         ${submit(`${register ? t.registerSubmit : t.loginSubmit} ${icon('arrow')}`, 'primary full')}
@@ -318,7 +325,8 @@ function renderWorkspace(preserveOfficeState = false) {
   document.title = `${pageTitle} · ${state.company.name} · Artificial Company`;
   if (page === 'office') {
     root.innerHTML = officePanel();
-    startScene(state.members, { ...state, pinnedDeskId });
+    startScene(state.members.map(member => member.id === user.id ? { ...member, card: profile?.card } : member),
+      { ...state, pinnedDeskId, fileTrips: officeFileTrips, modernOffice: Boolean(profile?.card), arrivingAt });
     return;
   }
   root.innerHTML = `<div class="app-shell">
@@ -348,6 +356,73 @@ function dialogHeader(title, subtitle = '') {
   return `<header class="modal-header"><div><h2 id="dialog-title">${html(title)}</h2>${subtitle ? `<p>${html(subtitle)}</p>` : ''}</div>
     ${languagePicker('dialog-language-select')}
     <button type="button" class="icon-button" aria-label="${t.close}" data-action="close">${icon('close')}</button></header>`;
+}
+
+function setupGuide(status) {
+  const connection = status.connected
+    ? `<p class="setup-linked">${html(t.setupConnected)} · <strong>${html(status.login)}</strong></p>`
+    : !status.canConnect ? `<p>${t.setupOwnerOnly}</p>`
+    : !status.configured ? `<p class="setup-config">${t.setupMissingConfig}</p>`
+    : `<form class="form-stack" data-form="github-connect">
+        <label class="field"><span>${t.setupOrg}</span>
+          <input name="organization" maxlength="39" spellcheck="false" autocapitalize="none" aria-describedby="github-org-help">
+        </label><small id="github-org-help">${t.setupOrgHint}</small>
+        <p class="form-message" role="alert" hidden></p>${submit(t.setupConnect)}</form>`;
+  return `${dialogHeader(t.companySetup, pendingSetup ? t.setupIntro : '')}
+    <div class="modal-body setup-guide"><section><h3>${t.requiredGitHub}</h3>${connection}</section>
+    <section><h3>${t.setupOptional}</h3><small>${t.setupLater}</small>
+    <ul><li>${t.setupAgents}</li><li>${t.setupServices}</li></ul></section></div>`;
+}
+
+function profileDialog(edit) {
+  const card = profile?.card;
+  const copy = t.profile;
+  if (!edit && card) {
+    const flag = String.fromCodePoint(...Array.from(card.nationality, letter => 127397 + letter.charCodeAt(0)));
+    return `${dialogHeader(card.firstName + ' ' + card.lastName)}
+      <div class="modal-body form-stack"><strong>${flag} ${html(card.title)}</strong>
+      <span>📍 ${html(card.city)}, ${html(card.country)}</span><span>${copy.communication} · ${html(card.communication)}</span>
+      <span>${html(card.gender)} · ${card.age}</span>${button('edit-profile', copy.edit, '', 'secondary')}
+      ${button('personal-settings', t.personalSettings, '', 'secondary')}</div>`;
+  }
+  const input = (name, attributes = '', value = '') => field(name, copy[name], 'text',
+    `${attributes} value="${html(card?.[name] ?? value)}"`);
+  const select = (name, options) => `<label class="field">${copy[name]}<select name="${name}">
+    ${options.map(option => `<option value="${option}" ${card?.[name] === option ? 'selected' : ''}>${copy[option]}</option>`).join('')}</select></label>`;
+  const nationality = new Intl.DisplayNames([language], { type: 'region', fallback: 'none' });
+  const countries = [];
+  for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const code = a + b;
+    const name = nationality.of(code);
+    if (name) countries.push({ code, name });
+  }
+  countries.sort((a, b) => a.name.localeCompare(b.name, language));
+  return `${dialogHeader(card ? copy.edit : copy.welcome(state.user.name))}
+    <form class="modal-body form-stack" data-form="profile">
+    <div class="form-grid two">
+    ${input('firstName', 'maxlength="49" autocomplete="given-name"')}
+    ${input('lastName', 'maxlength="49" autocomplete="family-name"')}
+    ${input('title', 'maxlength="100"')}${input('gender', 'maxlength="50"')}
+    ${field('age', copy.age, 'number', `min="1" max="125" value="${card?.age ?? ''}"`)}
+    <label class="field">${copy.nationality}<select name="nationality" required>
+    <option value=""></option>${countries.map(({ code, name }) => `<option value="${code}" ${card?.nationality === code ? 'selected' : ''}>${html(name)}</option>`).join('')}</select></label>
+    ${input('country', 'maxlength="100"')}${input('city', 'maxlength="100"')}
+    ${input('communication', 'maxlength="80"')}${select('hairStyle', ['short', 'long', 'bald'])}
+    ${select('bottomStyle', ['pants', 'skirt'])}
+    ${Object.entries({ hair: '#48413d', skin: '#d7a07c', shirt: '#b16644', bottom: '#484d48', shoes: '#5e4b3e' })
+      .map(([name, color]) => field(name, copy[name], 'color', `value="${card?.[name] ?? color}"`)).join('')}
+    </div>${formMessage()}${formFooter(copy.save)}</form>`;
+}
+
+function renderEmptyOffice() {
+  releaseScene();
+  document.title = t.companySetup + ' · Artificial Company';
+  root.innerHTML = `<main class="office-panel" aria-label="${t.pages.office}" data-desk-count="0">
+    <div class="office-stage"><div class="office-canvas"></div></div>
+    <nav class="setup-controls" aria-label="${t.personalSettings}">${profile?.required ? button('edit-profile', t.profile.edit, '', 'secondary') : ''}
+    ${button('company-setup', t.personalSettings, '', 'secondary')}
+    ${button('logout', t.signOut, 'logout', 'secondary')}</nav></main>`;
+  releaseOffice = mountOffice(root.querySelector('.office-canvas'), [], null, { setupOffice: true });
 }
 
 function officeLayoutDialog() {
@@ -380,7 +455,7 @@ function memberDialog() {
   return `${dialogHeader(t.addEmployee, message)}
     <form class="modal-body form-stack" data-form="member">
     ${field('name', t.fullName, 'text', 'autocomplete="off"')}
-    ${field('username', t.username, 'text', 'autocomplete="off" autocapitalize="none" spellcheck="false"')}
+    ${field('email', t.email, 'email', 'autocomplete="off" maxlength="254"')}
     ${field('password', t.password, 'password', 'autocomplete="new-password" minlength="8" maxlength="128"', t.minPassword)}
     ${formMessage()}${formFooter(t.employeeSubmit)}</form>`;
 }
@@ -603,7 +678,9 @@ function renderDialog(details) {
     : details.kind === 'office-layout' ? officeLayoutDialog()
     : details.kind === 'default-reviewer' ? defaultReviewerDialog(details.employeeId)
     : details.kind === 'weekly-appearance' ? appearanceDialog()
-    : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}${button('logout', t.signOut, 'logout', 'secondary')}`
+    : details.kind === 'company-setup' ? setupGuide(details.status)
+    : details.kind === 'profile' ? profileDialog(details.edit)
+    : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}<div class="modal-body">${button('company-setup', t.companySetup, 'building', 'secondary')} ${button('logout', t.signOut, 'logout', 'secondary')}</div>`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
     : details.kind === 'score-action' ? scoreDialog(details)
     : details.kind === 'request-agent' ? agentRequestDialog(details)
@@ -666,6 +743,19 @@ function applyState(next) {
     closeDialog();
     page = 'office';
     boardOpen = false;
+    pendingFilePickups.clear();
+    officeFileTrips.clear();
+  }
+  if (sameWorkspace) {
+    const earlier = new Map((previous.workFiles ?? []).map(files => [files.memberId, files.newestTaskId]));
+    if ((next.workFiles ?? []).some(files => files.waiting && files.newestTaskId > (earlier.get(files.memberId) ?? 0))) {
+      const owner = next.members.find(member => member.role === 'owner');
+      if (owner) officeFileTrips.set(owner.id, { files: 1, started: performance.now(), delivery: true });
+    }
+    const seen = new Set((previous.filePickups ?? []).map(pickup => pickup.id));
+    for (const pickup of next.filePickups ?? []) {
+      if (!seen.has(pickup.id)) officeFileTrips.set(pickup.memberId, { ...pickup, started: performance.now() });
+    }
   }
   const focused = document.activeElement;
   state = next;
@@ -746,8 +836,13 @@ async function api(path, body) {
 function showAuth(login = false) {
   if (dialog.open) closeDialog();
   state = null;
+  pendingSetup = null;
+  profile = undefined;
+  arrivingAt = undefined;
   page = 'office';
   boardOpen = false;
+  pendingFilePickups.clear();
+  officeFileTrips.clear();
   authMode = login ? 'login' : 'register';
   renderAuth();
 }
@@ -762,17 +857,61 @@ async function sync() {
   const ticket = ++requestNumber;
   const requestLanguage = language;
   try {
-    const next = await api('state');
-    if (ticket === requestNumber) applyState(next);
+    let next;
+    try {
+      next = await api('state');
+    } catch (error) {
+      if (error.status !== 428) throw error;
+      const status = await api('company/github');
+      if (ticket !== requestNumber) return false;
+      if (!pendingSetup) {
+        closeDialog();
+        state = null;
+        page = 'office';
+        boardOpen = false;
+        pendingFilePickups.clear();
+        officeFileTrips.clear();
+        pendingSetup = status;
+        renderEmptyOffice();
+        openDialog({ kind: 'company-setup', status }, root.querySelector('[data-action="company-setup"]'));
+      } else {
+        pendingSetup = status;
+        if (activeDialog?.kind === 'company-setup' && JSON.stringify(activeDialog.status) !== JSON.stringify(status)) {
+          activeDialog.status = status;
+          renderDialog(activeDialog);
+        }
+      }
+      return true;
+    }
+    if (!state && ticket === requestNumber && next.workFiles?.some(files => files.memberId === next.user.id && files.pending)) {
+      const { restored } = await api('office/desk-files/restore', {});
+      if (restored) next = await api('state');
+    }
+    if (ticket === requestNumber) {
+      if (!profile) {
+        const currentProfile = await api('profile');
+        if (ticket !== requestNumber) return false;
+        profile = currentProfile;
+      }
+      if (pendingSetup) closeDialog();
+      pendingSetup = null;
+      if (profile.required) {
+        if (!state) {
+          state = next;
+          renderEmptyOffice();
+          openDialog({ kind: 'profile', edit: true }, root.querySelector('[data-action="edit-profile"]'));
+        }
+      } else applyState(next);
+    }
     return true;
   } catch (error) {
     if (ticket !== requestNumber) return false;
     if (language !== requestLanguage) return sync();
     if (error.status === 401) {
-      const expired = Boolean(state);
+      const expired = Boolean(state || pendingSetup);
       if (expired || !root.querySelector('.auth-shell')) showAuth(expired);
       if (expired) notify('sessionExpired');
-    } else if (state || root.querySelector('.auth-shell')) {
+    } else if (state || pendingSetup || root.querySelector('.auth-shell')) {
       notify(error.key, error.message);
     } else {
       renderConnectionError(error);
@@ -834,6 +973,11 @@ function showPage(id, trigger, fromBoard = !trigger && boardOpen) {
     ? root.querySelector('.shared-table') : matchingButton(root, trigger);
   focus?.focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
+  if (id === 'office' && pendingFilePickups.size) {
+    const taskIds = state.tasks.filter(task => task.status === 'working' && pendingFilePickups.has(task.id)).map(task => task.id);
+    pendingFilePickups.clear();
+    if (taskIds.length) mutate('office/file-pickups', { taskIds }, sync);
+  }
 }
 
 function changeLanguage(control) {
@@ -844,7 +988,8 @@ function changeLanguage(control) {
   const scroll = dialog.scrollTop;
   selectLanguage(control.value);
   document.documentElement.lang = language;
-  if (state) renderWorkspace(true);
+  if (pendingSetup || profile?.required) renderEmptyOffice();
+  else if (state) renderWorkspace(true);
   else if (root.querySelector('.connection-error')) {
     renderConnectionError(connectionError.key ? connectionError : { key: 'serverError' });
   } else renderAuth();
@@ -924,13 +1069,14 @@ document.addEventListener('invalid', event => {
   const validity = field.validity;
   if (validity.badInput) field.setCustomValidity(t.invalidDate);
   else if (validity.valueMissing) field.setCustomValidity(t.requiredField);
+  else if (validity.typeMismatch && field.type === 'email') field.setCustomValidity(t.invalidEmail);
   else if (validity.tooShort) field.setCustomValidity(t.tooShort(field.minLength));
 }, true);
 document.addEventListener('input', event => {
   if (event.target.form?.dataset.form) event.target.setCustomValidity('');
 });
 
-document.addEventListener('click', event => {
+document.addEventListener('click', async event => {
   const target = event.target.closest('button');
   if (!target || working) return;
   if (target.dataset.auth) {
@@ -942,6 +1088,24 @@ document.addEventListener('click', event => {
     return;
   }
   if (target.dataset.action === 'retry') { sync(); return; }
+  if (target.dataset.action === 'company-setup') {
+    const workspace = state?.company.id;
+    try {
+      const status = pendingSetup || await api('company/github');
+      if (state?.company.id !== workspace || !target.isConnected) return;
+      if (dialog.open) closeDialog();
+      openDialog({ kind: 'company-setup', status }, target);
+    } catch (error) {
+      if (error.status === 401) showAuth(true);
+      else notify(error.key, error.message);
+    }
+    return;
+  }
+  if (pendingSetup && target.dataset.action === 'close') { closeDialog(); return; }
+  if (pendingSetup && target.dataset.action === 'logout') {
+    mutate('logout', {}, () => { showAuth(true); notify('signedOut'); });
+    return;
+  }
   if (!state) return;
   if (target.dataset.board) { showPage(target.dataset.board, target, true); return; }
   if (target.dataset.page) { showPage(target.dataset.page, target); return; }
@@ -991,7 +1155,13 @@ document.addEventListener('click', event => {
       openDialog({ kind: 'member' }, target);
       break;
     case 'personal-settings':
+      if (dialog.open) closeDialog();
       openDialog({ kind: 'personal-settings' }, target);
+      break;
+    case 'profile':
+    case 'edit-profile':
+      if (dialog.open) closeDialog();
+      openDialog({ kind: 'profile', edit: target.dataset.action === 'edit-profile' }, target);
       break;
     case 'office-layout':
       if (state.user.role === 'owner') openDialog({ kind: 'office-layout' }, target);
@@ -1033,6 +1203,30 @@ document.addEventListener('submit', event => {
   if (working) return;
   const data = Object.fromEntries(new FormData(form));
   const kind = form.dataset.form;
+  if (kind === 'profile') {
+    const firstEntry = profile.required;
+    mutate('profile', { ...data, age: Number(data.age) }, async () => {
+      profile = await api('profile');
+      if (firstEntry) arrivingAt = performance.now();
+      closeDialog();
+      await sync();
+      renderWorkspace();
+    }, form);
+    return;
+  }
+  if (kind === 'github-connect') {
+    const organization = data.organization.trim();
+    working = true;
+    const connectButton = form.querySelector('button[type="submit"]');
+    connectButton.disabled = true;
+    api('company/github/start', organization ? { organization } : {}).then(result => {
+      window.location.assign(result.url);
+    }).catch(error => {
+      if (error.status === 401) showAuth(true);
+      else reportError(form, error);
+    }).finally(() => { working = false; connectButton.disabled = false; });
+    return;
+  }
   if (kind === 'register' || kind === 'login') {
     mutate(kind, data, async () => {
       // Credentials were accepted. A failed workspace read can be retried without recreating the account.
@@ -1127,9 +1321,11 @@ document.addEventListener('submit', event => {
     data.decision = decision;
   }
   data.version = version;
-  mutate(`tasks/${encodeURIComponent(activeDialog.id)}/${kind}`, data, async () => {
+  const taskId = activeDialog.id;
+  mutate(`tasks/${encodeURIComponent(taskId)}/${kind}`, data, async () => {
     // Prevent an accepted action from being offered again if the read after it fails.
     form.remove();
+    if (kind === 'start') pendingFilePickups.add(taskId);
     notify(kind === 'start' ? 'taskStarted' : kind === 'submit' ? 'workSubmitted' : 'reviewSaved');
     await sync();
   }, form);
@@ -1141,11 +1337,17 @@ dialog.addEventListener('cancel', event => {
 });
 
 function refreshIfVisible() {
-  if (state && !working && document.visibilityState === 'visible') sync();
+  if ((state || pendingSetup) && !working && document.visibilityState === 'visible') sync();
 }
 
 window.addEventListener('focus', refreshIfVisible);
 window.addEventListener('pageshow', event => { if (event.persisted) sync(); });
 document.addEventListener('visibilitychange', refreshIfVisible);
 setInterval(refreshIfVisible, 4000);
-sync();
+const callbackUrl = new URL(window.location.href);
+const githubResult = callbackUrl.searchParams.get('github');
+if (githubResult) {
+  callbackUrl.searchParams.delete('github');
+  history.replaceState(null, '', callbackUrl);
+}
+sync().then(() => { if (githubResult === 'error') notify('setupFailed'); });

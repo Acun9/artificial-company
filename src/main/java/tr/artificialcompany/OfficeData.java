@@ -9,9 +9,9 @@ import tools.jackson.databind.JsonNode;
 final class OfficeData {
     private OfficeData() {}
 
-    record Registration(String company, String project, String name, String username, String password) {}
-    record Login(String username, String password) {}
-    record NewMember(String name, String username, String password) {}
+    record Registration(String company, String project, String name, String email, String username, String password) {}
+    record Login(String email, String username, String password) {}
+    record NewMember(String name, String email, String username, String password) {}
     record LayoutUpdate(JsonNode managerDeskCount) {
         int validatedCount() {
             if (managerDeskCount == null || !managerDeskCount.isIntegralNumber() || !managerDeskCount.canConvertToInt()) {
@@ -30,6 +30,9 @@ final class OfficeData {
     record ReviewerUpdate(Long reviewerId) {}
     record Submission(String evidence, Integer version) {}
     record StartTask(Integer version) {}
+    record PickUpFiles(List<Long> taskIds) {}
+    record FilePickup(long id, long memberId, int files) {}
+    record WorkFiles(long memberId, long newestTaskId, int waiting, int working, int pending) {}
     record Review(String decision, String reason, Integer version) {}
     record OpenHelp(Long taskId, String summary) {}
     record OfferHelp(String note) {}
@@ -67,5 +70,5 @@ final class OfficeData {
                  List<HelpRequest> helpRequests, List<PerformanceEntry> performance, List<ScoreReview> scoreReviews,
                  List<AgentDesk> agents, List<AgentRequest> ownAgentRequests, AgentControls agentControls,
                  List<WeeklyRole> weeklyRoles, WeeklyCandidacy weeklyCandidacy, List<Long> weeklyRanking,
-                 WeeklyAppearance weeklyAppearance) {}
+                 WeeklyAppearance weeklyAppearance, List<FilePickup> filePickups, List<WorkFiles> workFiles) {}
 }

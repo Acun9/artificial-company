@@ -3,6 +3,16 @@ const projectColors = ['#397969', '#a05247', '#775399', '#a46624', '#376b90', '#
 export const sharedTable = { x: 4, z: 4.67, height: .78, radiusX: 1.35, radiusZ: .34 };
 export const sharedAgentDesk = { x: .68, z: .47, height: .79, width: .99, depth: .55 };
 
+export function fileTripFrame(home, table, progress, files) {
+  const elapsed = Math.max(0, Math.min(progress, 1));
+  const distance = 1 - Math.abs(1 - 2 * elapsed);
+  return {
+    x: home.x + (table.x - home.x) * distance,
+    z: home.z + (table.z - home.z) * distance,
+    files: elapsed >= .5 && elapsed < 1 ? files : 0,
+  };
+}
+
 export function projectColor(id) {
   const value = Number(id);
   const index = Number.isInteger(value) ? Math.abs(value) % projectColors.length : 0;

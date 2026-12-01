@@ -43,6 +43,15 @@ class ApiLanguageTest {
     }
 
     @Test
+    void aNewCompanyCannotSkipSetupBySendingALegacyUsername() throws Exception {
+        mvc.perform(post("/api/register").contentType("application/json").content("""
+                {"company":"Example","project":"Work","name":"Owner","username":"owner","password":"abcdefgh"}
+                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Email is required."));
+    }
+
+    @Test
     void localizesTheFrameworkErrorWhenTheOfficeStateCannotBeLoaded() throws Exception {
         mvc.perform(get("/error").accept("application/json").header("Accept-Language", "tr")
                         .requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/api/state")

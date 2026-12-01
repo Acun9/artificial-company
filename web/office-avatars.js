@@ -15,9 +15,11 @@ const looks = [
   ['#a88b53','#e3d6c3','#c68e69','#68564c','#414c52']
 ];
 
-function makePerson(member, variation, attentive) {
+function makePerson(member, variation, attentive, walking) {
   const owner = member.role === 'owner';
-  const [jacket,shirt,skin,hair,trousers] = looks[owner ? 0 : 1+variation%4];
+  const card = member.card;
+  const [jacket,shirt,skin,hair,trousers] = card
+    ? [card.shirt, card.shirt, card.skin, card.hair, card.bottom] : looks[owner ? 0 : 1+variation%4];
   const person = new THREE.Group();
   const materials = new Map();
   const sphere = new THREE.SphereGeometry(1, 12, 10);
@@ -53,11 +55,15 @@ function makePerson(member, variation, attentive) {
     limb(torso,[side*.195,.94,.015],[side*.256,.704,.13],.079,jacket);
     limb(torso,[side*.256,.704,.14],[side*.22,.772+handY,.331],.061,jacket);
     oval(torso,side*.211,.781+handY,.385,.062,.043,.084,skin);
-    limb(person,[side*.134,.49,-.015],[side*.155,.48,.29],.109,trousers);
-    limb(person,[side*.155,.46,.29],[side*.161,.157,.355],.078,trousers);
-    oval(person,side*.162,.105,.411,.097,.063,.15,'#5e4b3e');
-    oval(person,side*.162,.073,.418,.098,.027,.15,'#453c33');
+    const stride = side * (walking === 'left' ? .19 : -.19);
+    const knee = walking ? [side*.134,.31,stride * .53] : [side*.155,.48,.29];
+    const ankle = walking ? [side*.15,.11,stride] : [side*.161,.157,.355];
+    limb(person,[side*.134,.49,-.015],knee,.109,card?.bottomStyle === 'skirt' ? skin : trousers);
+    limb(person,knee,ankle,.078,card?.bottomStyle === 'skirt' ? skin : trousers);
+    oval(person,ankle[0],.105,ankle[2]+.056,.097,.063,.15,card?.shoes ?? '#5e4b3e');
+    oval(person,ankle[0],.073,ankle[2]+.063,.098,.027,.15,'#453c33');
   }
+  if (card?.bottomStyle === 'skirt') oval(person,0,.43,walking ? 0 : .11,.29,.19,.24,trousers);
   oval(torso,0,1.042,.018,.088,.116,.083,skin);
   const head=new THREE.Group();
   torso.add(head);head.position.set(0,1.251,.035);
@@ -70,6 +76,7 @@ function makePerson(member, variation, attentive) {
   }
   oval(head,0,-.049,.196,.033,.039,.044,skin);
   oval(head,.009,-.113,.179,.044,.008,.012,'#ad7160');
+  if (card?.hairStyle !== 'bald') {
   oval(head,0,.174,-.022,.223,.132,.202,hair);
   oval(head,0,.032,-.13,.205,.183,.101,hair);
   for(let i=0;i<7;i++) {
@@ -79,9 +86,10 @@ function makePerson(member, variation, attentive) {
     lock.rotation.z=.21+t*.48;
   }
   oval(head,-.177,.078,.061,.059,.11,.116,hair);
-  if(!owner&&variation%2===1) {
+  if(card?.hairStyle === 'long' || (!card && !owner && variation%2===1)) {
     oval(head,-.02,.199,-.148,.135,.135,.117,hair);
     oval(head,.18,.051,-.06,.065,.16,.098,hair);
+  }
   }
   if(owner) {
     const ring=new THREE.TorusGeometry(.061,.008,5,16);
@@ -154,13 +162,15 @@ export function makeAvatarStudio() {
   light.position.copy(keyDirection);scene.add(light);
   const sprites=new Map();
   return {
-    sprite(member,variation,attentive) {
-      const key=[member.role,variation,attentive].join('/');
+    sprite(member,variation,attentive,walking) {
+      const { card } = member;
+      const key=[member.role,variation,attentive,walking,card?.hairStyle,card?.hair,card?.skin,card?.shirt,
+        card?.bottomStyle,card?.bottom,card?.shoes].join('/');
       const webgl = renderer?.getContext();
       const webglAvailable = webgl && !webgl.isContextLost();
       const cached = sprites.get(key);
       if (cached && (cached.drawnWithWebgl || !webglAvailable)) return cached.canvas;
-      const person=makePerson(member,variation,attentive);
+      const person=makePerson(member,variation,attentive,walking);
       scene.add(person);
       const canvas=document.createElement('canvas');canvas.width=160;canvas.height=194;
       if (webglAvailable) renderer.render(scene, camera);
@@ -176,8 +186,8 @@ export function makeAvatarStudio() {
       sprites.set(key, { canvas, drawnWithWebgl });
       return canvas;
     },
-    draw(ctx,desk,foot,variation,attentive) {
-      ctx.drawImage(this.sprite(desk.member,variation,attentive),foot[0]+bounds.left,foot[1]-bounds.top,width,height);
+    draw(ctx,desk,foot,variation,attentive,walking) {
+      ctx.drawImage(this.sprite(desk.member,variation,attentive,walking),foot[0]+bounds.left,foot[1]-bounds.top,width,height);
     },
     dispose() {
       sprites.clear();

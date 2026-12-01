@@ -6,6 +6,27 @@ const base = process.env.AC_TEST_URL || 'http://127.0.0.1:18081';
 const unique = randomBytes(6).toString('hex');
 const password = randomBytes(18).toString('hex');
 
+test('email sign-in normalizes addresses and shares the unique legacy identifier namespace', async () => {
+  const owner = browserSession(), returning = browserSession(), duplicate = browserSession();
+  const email = 'OWNER+' + unique + '@example.org';
+  const company = { company: 'Email office', project: 'Office', name: 'Ada', password };
+  await owner('POST', '/register', { ...company, email: ' ' + email + ' ' });
+  assert.equal((await owner('GET', '/state', undefined, 428)).code, 'github.required');
+  await returning('POST', '/login', { email: email.toLowerCase(), password });
+  const connection = await returning('GET', '/company/github');
+  assert.equal(connection.connected, false);
+  assert.equal(connection.canConnect, true);
+  assert.equal((await returning('GET', '/state', undefined, 428)).code, 'github.required');
+  await returning('POST', '/members', { name: 'Dev', email: 'dev@example.org', password }, 428);
+  await returning('POST', '/company/github/finish', { state: 'invalid', code: 'invalid' }, 400);
+  await duplicate('POST', '/register', { ...company, email: email.toLowerCase() }, 409);
+  await duplicate('POST', '/register', { ...company, username: email }, 409);
+  await duplicate('POST', '/register', { ...company, email: 'invalid' }, 400);
+  await duplicate('POST', '/login', { email, password: password + 'wrong' }, 401);
+  await returning('POST', '/logout', {});
+  await returning('GET', '/company/github', undefined, 401);
+});
+
 test('the owner can save a default reviewer and a task keeps its own reviewer', async () => {
   const owner = browserSession(), employee = browserSession(), outsider = browserSession();
   const login = { username: 'review_employee_' + unique, password };
@@ -85,6 +106,18 @@ test('an employee can start two assigned tasks and cannot start a colleague’s 
   await peer('POST', `/tasks/${ids[0]}/start`, { version: 0 }, 404);
   await owner('POST', `/tasks/${ids[0]}/start`, { version: 0 }, 403);
   await Promise.all(ids.map(id => worker('POST', `/tasks/${id}/start`, { version: 0 })));
+  assert.deepEqual((await peer('GET', '/state')).filePickups, []);
+  await peer('POST', '/office/file-pickups', { taskIds: ids }, 400);
+  await worker('POST', '/office/file-pickups', { taskIds: ids });
+  await worker('POST', '/office/file-pickups', { taskIds: ids });
+  const pickups = (await peer('GET', '/state')).filePickups;
+  assert.equal(pickups.length, 1);
+  assert.equal(pickups[0].memberId, assigneeId);
+  assert.equal(pickups[0].files, 2);
+  assert.equal('taskIds' in pickups[0], false);
+  const files = (await peer('GET', '/state')).workFiles.find(item => item.memberId === assigneeId);
+  assert.equal(files.waiting, 0);
+  assert.equal(files.working, 2);
   await worker('POST', `/tasks/${ids[0]}/start`, { version: 0 }, 409);
   await worker('POST', `/tasks/${ids[0]}/start`, { version: 1 }, 409);
   for (const id of ids) {

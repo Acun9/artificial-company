@@ -162,6 +162,17 @@ class OfficeApi {
         return Map.of();
     }
 
+    @PostMapping("/office/file-pickups")
+    Map<String, Object> pickUpFiles(@RequestBody PickUpFiles input, HttpServletRequest request) {
+        tasks.pickUpFiles(user(request), input.taskIds());
+        return Map.of();
+    }
+
+    @PostMapping("/office/desk-files/restore")
+    Map<String, Integer> restoreDeskFiles(HttpServletRequest request) {
+        return Map.of("restored", tasks.restoreDeskFiles(user(request)));
+    }
+
     @PostMapping("/tasks/{id}/agent-draft")
     Map<String, Object> draftSubmission(@PathVariable long id, @RequestBody NewAgentDraft input, HttpServletRequest request) {
         tasks.draftSubmission(user(request), id, input);

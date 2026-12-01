@@ -14,13 +14,19 @@ The web interface opens in English. Choose **Türkçe** from **Language** on the
 
 To build the JAR from a fresh copy, run `npm.cmd ci`, then `npm.cmd run build`, then `mvn.cmd package` in the project folder. Maven includes the generated `web/dist` directory in the JAR. The launcher handles these steps automatically. The app generates its avatars in the browser.
 
+## GitHub setup for new companies
+
+New companies open in an empty office with a setup guide. Configure a GitHub OAuth app on the server before the first owner connects. For the default local installation, use `http://127.0.0.1:8080` for the homepage and `http://127.0.0.1:8080/api/company/github/callback` for the callback. Use the same hostname and port in the browser. [Create a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
+
+Set `AC_GITHUB_CLIENT_ID`, `AC_GITHUB_CLIENT_SECRET` and `AC_GITHUB_CALLBACK_URL` in the server environment, then start or restart **Start.cmd**. Keep the client secret on the server. The owner can connect a personal GitHub account or enter an organization name and authorize as an active administrator of that organization. The app saves the verified account ID and login. Repository operations and optional CLI, API and workspace integrations are planned for later stages.
+
 ## Try it with two accounts
 
 Open a regular browser window for the owner and a private window or another browser for the employee. Two regular tabs share a session.
 
 | Step | Account | What to do |
 | --- | --- | --- |
-| 1 | Owner | Enter your company and project names, full name, username and a password of at least eight characters. Select **Create company**. Your desk appears in the lower-right office. |
+| 1 | Owner | Enter your company and project names, full name, email and a password of at least eight characters. Select **Create company**, then **Connect GitHub** in the setup guide. After authorization, the office opens. Use **Settings** to reopen the guide. Existing prototype accounts can still sign in with their username. |
 | 2 | Owner | Select your avatar, choose **Add employee** and create a login for Alex. A blue desk appears. Select Alex’s avatar and choose **Assign task**. Enter “Edit the welcome message,” choose a due date, and enter starting points and a short scoring rationale, such as 5 points for drafting and reviewing the message. |
 | 3 | Employee | Open the same [local address](http://127.0.0.1:8080) in the private window. Select **Sign in** and use Alex’s login. Open the shared worktable, select the task, then select **Start task**. Enter “The first draft is ready” under **Submission evidence**, then select **Submit work**. |
 | 4 | Owner | Open the task. Enter “Please include a link to the final draft” under **Review notes**, then select **Request changes**. |
@@ -98,6 +104,7 @@ The sample rehearsal can also run from the command line. Start a fresh instance 
 ```powershell
 $env:AC_TRIAL_WEEKLY_ROLES = 'true'
 $env:AC_TRIAL_APPEAL_REVIEWER = 'pilot_review_sample'
+$env:AC_ALLOW_LEGACY_REGISTRATION = 'true'
 .\Start.cmd -Port 18083 -DbPort 55435 -DataRoot "$env:LOCALAPPDATA\ArtificialCompany\pilot-rehearsal"
 ```
 
@@ -118,11 +125,13 @@ The rehearsal creates sample accounts and simulates the end of a weekly term in 
 
 - `mvn test` runs the Java unit tests.
 - `npm run test:office` checks office desk layouts.
+- `npm run build` followed by `node --test tests/company-setup-browser.mjs` checks the setup guide in Chrome using a simulated OAuth redirect.
 - `node --test tests/start-local.test.mjs` checks the Windows launcher’s data-directory protection.
 
 The API and browser tests create company, employee and task records. Start a separate instance for them from the project folder.
 
 ```powershell
+$env:AC_ALLOW_LEGACY_REGISTRATION = 'true'
 .\Start.cmd -Port 18081 -DbPort 55433 -DataRoot "$env:LOCALAPPDATA\ArtificialCompany\acceptance-tests"
 ```
 

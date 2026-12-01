@@ -4,6 +4,7 @@ import static tr.artificialcompany.OfficeData.*;
 import static tr.artificialcompany.OfficeFields.*;
 
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -13,22 +14,27 @@ import org.springframework.transaction.annotation.Transactional;
 class Accounts {
     private final JdbcTemplate db;
     private final OfficeAccess access;
+    private final boolean allowLegacyRegistration;
     private final String dummyHash = Passwords.hash(UUID.randomUUID().toString());
 
-    Accounts(JdbcTemplate db, OfficeAccess access) {
+    Accounts(JdbcTemplate db, OfficeAccess access,
+             @Value("${ac.allow-legacy-registration:false}") boolean allowLegacyRegistration) {
         this.db = db;
         this.access = access;
+        this.allowLegacyRegistration = allowLegacyRegistration;
     }
 
     @Transactional
     public long register(Registration input) {
         String company = text(input.company(), "company", 100, true);
         String project = text(input.project(), "project", 100, true);
+        boolean guidedSetup = input.email() != null;
+        String identifier = accountIdentifier(input.email(), input.username(), allowLegacyRegistration);
         long companyId = db.queryForObject(
-                "INSERT INTO ac_company (name) VALUES (?) RETURNING id", Long.class, company);
+                "INSERT INTO ac_company (name, guided_setup) VALUES (?, ?) RETURNING id", Long.class, company, guidedSetup);
         long projectId = db.queryForObject(
                 "INSERT INTO ac_project (company_id, name) VALUES (?, ?) RETURNING id", Long.class, companyId, project);
-        return createAccount(companyId, projectId, "owner", input.name(), input.username(), input.password());
+        return createAccount(companyId, projectId, "owner", input.name(), identifier, input.password());
     }
 
     @Transactional
@@ -43,7 +49,8 @@ class Accounts {
         if (employees >= 6) {
             throw new ApiFailure(HttpStatus.CONFLICT, "office.full");
         }
-        return createAccount(companyId, scope.project().id(), "employee", input.name(), input.username(), input.password());
+        String identifier = accountIdentifier(input.email(), input.username(), true);
+        return createAccount(companyId, scope.project().id(), "employee", input.name(), identifier, input.password());
     }
 
     @Transactional
@@ -64,23 +71,29 @@ class Accounts {
                 """, input.optedIn(), userId, scope.company().id(), scope.project().id());
     }
 
-    private long createAccount(long company, long project, String role, String name, String username, String password) {
+    private String accountIdentifier(String email, String legacyUsername, boolean allowLegacy) {
+        if (email != null && legacyUsername != null) throw ApiFailure.invalid("request.invalidInput");
+        if (email == null && allowLegacy && legacyUsername != null) return username(legacyUsername, true);
+        return accountEmail(email);
+    }
+
+    private long createAccount(long company, long project, String role, String name, String identifier, String password) {
         return db.queryForObject("""
                 INSERT INTO ac_member (company_id, project_id, role, name, username, password_hash)
                 VALUES (?, ?, ?, ?, ?, ?) RETURNING id
                 """, Long.class, company, project, role, text(name, "name", 100, true),
-                username(username, true), Passwords.hash(newPassword(password)));
+                identifier, Passwords.hash(newPassword(password)));
     }
 
     public long login(Login input) {
         String password = input.password();
-        if (password == null || password.length() > 128) {
+        if (password == null || password.length() > 128 || (input.email() != null && input.username() != null)) {
             throw badLogin();
         }
         record Credential(long id, String hash) {}
         var account = db.query("SELECT id, password_hash FROM ac_member WHERE username = ?",
                 (rs, row) -> new Credential(rs.getLong("id"), rs.getString("password_hash")),
-                username(input.username(), false)).stream().findFirst();
+                username(input.email() == null ? input.username() : input.email(), false)).stream().findFirst();
         boolean valid = Passwords.matches(password, account.map(Credential::hash).orElse(dummyHash));
         if (!valid || account.isEmpty()) {
             throw badLogin();

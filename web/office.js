@@ -1,5 +1,5 @@
 import './office.css';
-import { deskTasks, helpVisits, officeDesks, projectColor, sharedAgentDesk, sharedTable, visitorPositions } from './office-layout.mjs';
+import { deskTasks, fileTripFrame, helpVisits, officeDesks, projectColor, sharedAgentDesk, sharedTable, visitorPositions } from './office-layout.mjs';
 import { officeFrame, paintOffice, project } from './office-illustration.js';
 import { roleName, t } from './language.js';
 
@@ -8,9 +8,9 @@ const statusSymbols = { assigned: '⚑', working: '▸', submitted: '◷', retur
 export function mountOffice(container, members, studio, {
   managerDeskCount = 0, project: currentProject, tasks = [], user, helpRequests = [], agents = [], weeklyRoles = [],
   weeklyRanking = [],
-  weeklyAppearance, pinnedDeskId,
+  weeklyAppearance, pinnedDeskId, fileTrips = new Map(), workFiles = [], setupOffice = false, modernOffice = false, arrivingAt,
 } = {}) {
-  const desks = officeDesks(members, managerDeskCount, agents, weeklyRoles, weeklyRanking);
+  const desks = officeDesks(members, managerDeskCount, modernOffice ? [] : agents, weeklyRoles, weeklyRanking);
   const weeklyReviewer = weeklyRoles.some(role => role.memberId === user?.id);
   const visits = helpVisits(desks, helpRequests);
   const positions = visitorPositions(desks, visits);
@@ -29,7 +29,7 @@ export function mountOffice(container, members, studio, {
   const employeeLabel = employeeCount ? ' ' + t.employeeDesks(employeeCount) : '';
   const agentCount = desks.filter(desk => desk.kind === 'agent').length;
   const agentLabel = agentCount ? ' ' + t.agentDeskCount(agentCount) : '';
-  canvas.setAttribute('aria-label', t.officeDescription + employeeLabel + agentLabel);
+  canvas.setAttribute('aria-label', setupOffice ? t.emptyOffice : t.officeDescription + employeeLabel + agentLabel);
   const caption = document.createElement('div');
   caption.className = 'desk-caption';
   caption.hidden = true;
@@ -43,7 +43,7 @@ export function mountOffice(container, members, studio, {
     table.setAttribute('aria-label', t.sharedTable);
     stage.append(table);
   }
-  const agentDeskControl = user && document.createElement('button');
+  const agentDeskControl = user && !modernOffice && document.createElement('button');
   if (agentDeskControl) {
     agentDeskControl.type = 'button';
     agentDeskControl.className = 'office-desk-control';
@@ -59,20 +59,56 @@ export function mountOffice(container, members, studio, {
   const events = new AbortController();
   const listen = (element, name, callback) => element.addEventListener(name,callback,{signal:events.signal});
   let frame, width, height, inspected, pinned;
+  let animation;
+  const moving = new Map();
+  const filesByMember = new Map(workFiles.map(files => [files.memberId, files]));
+  const waiting = workFiles.reduce((total, files) => total + files.waiting, 0);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function draw() {
     if (!frame || !context) return;
     context.setTransform(canvas.width / width,0,0,canvas.height / height,0,0);
     context.clearRect(0,0,width,height);
+    let waitingFiles = waiting;
+    for (const desk of desks) {
+      const trip = moving.get(desk.member?.id);
+      desk.workingFiles = desk.away ? 0 : Math.max(0, (filesByMember.get(desk.member?.id)?.working ?? 0)
+        - (trip && !trip.delivery ? trip.count : 0));
+      const control = controls.get(desk);
+      if (control) {
+        control.dataset.deskFiles = String(desk.workingFiles);
+        control.dataset.carryingFiles = String(trip?.desk === desk ? trip.files : 0);
+      }
+      if (trip?.desk !== desk) continue;
+      if (trip.delivery && trip.files) waitingFiles -= trip.count;
+      if (!trip.delivery && !trip.files) waitingFiles += trip.count;
+    }
+    stage.dataset.waitingFiles = String(Math.max(0, waitingFiles));
     paintOffice(context, frame, desks, (ctx, desk, foot) => {
       if (visits.has(desk.member.id)) return;
-      studio.draw(ctx, desk, foot, variations.get(desk.member.id), desk === inspected);
+      if (!moving.has(desk.member.id)) studio.draw(ctx, desk, foot, variations.get(desk.member.id), desk === inspected);
       visitors.get(desk.member.id)?.forEach(visitor => {
+        if (moving.has(visitor.member.id)) return;
         const { x, z } = positions.get(visitor.member.id);
         const foot = project(x, 0, z);
         studio.draw(ctx, visitor, foot, variations.get(visitor.member.id), visitor === inspected);
       });
-    }, weeklyAppearance?.preset);
+    }, weeklyAppearance?.preset, Math.max(0, waitingFiles), setupOffice, modernOffice);
+    context.save();
+    context.translate(frame.ox, frame.oy);
+    context.scale(frame.scale, frame.scale);
+    for (const [memberId, { desk, x, z, files, walking }] of moving) {
+      studio.draw(context, desk, project(x, 0, z), variations.get(memberId), true, walking);
+      if (!files) continue;
+      const [fx, fy] = project(x, .84, z);
+      for (let layer = 0; layer < Math.min(files, 3); layer++) {
+        context.fillStyle = '#a46d3f';
+        context.fillRect(fx + .13, fy - layer * .035, .24, .12);
+        context.fillStyle = '#f0d7a0';
+        context.fillRect(fx + .14, fy - layer * .035, .22, .09);
+      }
+    }
+    context.restore();
   }
   function positionCaption() {
     if (!inspected || !frame) return;
@@ -92,6 +128,7 @@ export function mountOffice(container, members, studio, {
       if (pinned === desk && user && desk.member && !desk.away) {
         const actions = [];
         if (desk.member.id === user.id) {
+          if (desk.member.card) actions.push(['profile', t.profile.card]);
           actions.push(['personal-settings', t.personalSettings]);
           if (weeklyAppearance?.canPublish) actions.push(['weekly-appearance', t.weeklyAppearance]);
         }
@@ -184,7 +221,9 @@ export function mountOffice(container, members, studio, {
     listen(button,'pointerleave',()=>inspect(pinned));
     listen(button,'focus',()=>{ if (!pinned) inspect(desk); });
     listen(button,'blur',()=>{ if (!pinned) inspect(undefined); });
+    if (desk.member?.card && desk.member.id === user?.id) button.dataset.action = 'profile';
     listen(button,'click',()=>{
+      if (button.dataset.action === 'profile') return;
       if (pinned) controls.get(pinned).setAttribute('aria-pressed','false');
       pinned = pinned === desk ? undefined : desk;
       button.setAttribute('aria-pressed',String(Boolean(pinned)));
@@ -242,10 +281,17 @@ export function mountOffice(container, members, studio, {
       table.style.width = 2 * sharedTable.radiusX * frame.scale + 'px';
       table.style.height = 2 * sharedTable.radiusZ * frame.scale + 'px';
     }
+    positionAvatars();
+    draw();
+  }
+  function positionAvatars() {
+    if (!frame) return;
     for (const [desk,button] of controls) {
       const visitor = positions.get(desk.member?.id);
+      const trip = moving.get(desk.member?.id);
       const employee = desk.kind === 'employee';
-      const [x,y] = visitor ? project(visitor.x, 1.01, visitor.z) : project(desk.x, desk.kind === 'agent' ? .85 : employee ? 1.01 : .71,
+      const [x,y] = trip?.desk === desk ? project(trip.x, 1.01, trip.z)
+        : visitor ? project(visitor.x, 1.01, visitor.z) : project(desk.x, desk.kind === 'agent' ? .85 : employee ? 1.01 : .71,
         desk.z + (desk.kind === 'manager' ? .55 : desk.kind === 'agent' ? 0 : -.18));
       button.style.left = frame.ox+x*frame.scale+'px';
       button.style.top = frame.oy+y*frame.scale+'px';
@@ -253,14 +299,40 @@ export function mountOffice(container, members, studio, {
       button.style.height = Math.max(25, (desk.kind === 'agent' ? .72 : employee ? .88 : 1.42) * frame.scale) + 'px';
     }
     positionCaption();
+  }
+  function animate(now) {
+    moving.clear();
+    const arrival = (now - arrivingAt) / 3600;
+    const entering = desks.find(desk => desk.kind === 'owner' && desk.member.id === user?.id);
+    if (entering && arrival < 1) {
+      const route = [[.19, 4], [1.7, 4], [2.1, 3.38], [7.1, 3.38], [7.1, 4.95], [entering.x, entering.z - .41]];
+      const time = Math.max(0, arrival) * (route.length - 1);
+      const leg = Math.floor(time);
+      const [x, z] = route[leg].map((coordinate, axis) => coordinate + (route[leg + 1][axis] - coordinate) * (time - leg));
+      moving.set(user.id, { desk: entering, x, z, walking: Math.floor(now / 125) % 2 ? 'left' : 'right' });
+    }
+    for (const [id, trip] of fileTrips) {
+      const progress = (now - trip.started) / 2500;
+      if (progress >= 1) { fileTrips.delete(id); continue; }
+      const desk = desks.find(candidate => candidate.member?.id === id && !candidate.away);
+      if (!desk) continue;
+      const home = { x: desk.x, z: desk.z + (desk.kind === 'manager' ? 1.08 : -.41) };
+      const sceneFrame = fileTripFrame(home, { x: sharedTable.x, z: sharedTable.z - .48 }, progress, trip.files);
+      if (trip.delivery) sceneFrame.files = progress < .5 ? trip.files : 0;
+      moving.set(id, { desk, ...sceneFrame, count: trip.files, delivery: trip.delivery });
+    }
+    positionAvatars();
     draw();
+    if (moving.size) animation = requestAnimationFrame(animate);
   }
   const observer = new ResizeObserver(resize);
   observer.observe(stage);
   resize();
+  if (!reducedMotion && (fileTrips.size || performance.now() - arrivingAt < 3600)) animate(performance.now());
   return () => {
     events.abort();
     observer.disconnect();
+    cancelAnimationFrame(animation);
     stage.remove();
   };
 }

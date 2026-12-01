@@ -246,6 +246,13 @@ a:hover { color: #352342; }
 .empty-state p { margin-top: .1rem; font-size: .82rem; color: var(--muted); }
 
 /* The dialog owns the scroll position so refreshed task histories keep their place. */
+.setup-controls { position: fixed; top: 1rem; right: 1rem; display: flex; gap: .5rem; }
+.setup-guide section + section { margin-top: 1.4rem; border-top: 1px solid #ded9d1; padding-top: 1rem; }
+.setup-guide h3 { margin: 0 0 .75rem; }
+.setup-guide small { display: block; color: #5d5961; }
+.setup-guide ul { padding-inline-start: 1.3rem; margin-bottom: 0; }
+.setup-guide li + li { margin-top: .35rem; }
+.setup-config, .setup-linked { padding: .75rem 1rem; background: #f1eee6; border-radius: .45rem; }
 body:has(.modal[open]) { overflow: hidden; }
 .modal {
   max-width: calc(100vw - 2rem); width: 35rem; max-height: calc(100dvh - 3rem); padding: 0;

@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deskTasks, helpVisits, officeDesks, projectColor, sharedTable, visitorPositions } from '../web/office-layout.mjs';
+import { deskTasks, fileTripFrame, helpVisits, officeDesks, projectColor, sharedTable, visitorPositions } from '../web/office-layout.mjs';
 
 const owner = { id: 'owner', name: 'Ada', role: 'owner' };
 const team = 'ABCDEF'.split('').map(id => ({ id, name: id, role: 'employee' }));
+
+test('two files share one round trip from the employee’s desk to the worktable', () => {
+  const home = { x: 2, z: 3 };
+  const table = { x: 4, z: 5 };
+  assert.deepEqual(fileTripFrame(home, table, 0, 2), { ...home, files: 0 });
+  assert.deepEqual(fileTripFrame(home, table, .25, 2), { x: 3, z: 4, files: 0 });
+  assert.deepEqual(fileTripFrame(home, table, .5, 2), { ...table, files: 2 });
+  assert.deepEqual(fileTripFrame(home, table, .75, 2), { x: 3, z: 4, files: 2 });
+  assert.deepEqual(fileTripFrame(home, table, 1, 2), { ...home, files: 0 });
+});
 
 test('the shared table stays centered between the employees and weekly managers', () => {
   const desks = officeDesks([owner, ...team], 2);
