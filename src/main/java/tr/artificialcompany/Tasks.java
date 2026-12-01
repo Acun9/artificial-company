@@ -24,6 +24,7 @@ class Tasks {
     private final ScoreReviews scoreReviews;
     private final Agents agents;
     private final WeeklySelection weeklySelection;
+    private final ProjectAgentJobs agentJobs;
 
     // Used for both reading private task history and changing its state.
     private static final String VISIBLE = """
@@ -34,7 +35,7 @@ class Tasks {
             """;
 
     Tasks(JdbcTemplate db, OfficeAccess access, HelpBoard help, Performance performance, ScoreReviews scoreReviews,
-          Agents agents, WeeklySelection weeklySelection) {
+          Agents agents, WeeklySelection weeklySelection, ProjectAgentJobs agentJobs) {
         this.db = db;
         this.access = access;
         this.help = help;
@@ -42,6 +43,7 @@ class Tasks {
         this.scoreReviews = scoreReviews;
         this.agents = agents;
         this.weeklySelection = weeklySelection;
+        this.agentJobs = agentJobs;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -60,7 +62,7 @@ class Tasks {
                 members, tasks, help.list(scope), performance.list(scope),
                 scoreReviews.list(scope), agents.desks(scope), agents.ownRequests(scope), agents.controls(scope), weeklyRoles,
                 access.candidacy(scope), access.weeklyRanking(scope), weeklySelection.appearance(scope, weeklyRoles),
-                recentFilePickups(scope), workFiles(scope));
+                recentFilePickups(scope), workFiles(scope), agentJobs.list(ProjectAgentJobs.Project.of(scope)));
     }
 
     private List<WorkFiles> workFiles(Scope scope) {

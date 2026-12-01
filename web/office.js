@@ -1,16 +1,21 @@
 import './office.css';
-import { deskTasks, fileTripFrame, helpVisits, officeDesks, projectColor, sharedAgentDesk, sharedTable, visitorPositions } from './office-layout.mjs';
+import { agentIdlePosition, agentJobFrame, agentJobPresentation, agentJobStation, deskTasks, fileTripFrame, helpVisits, officeDesks, projectColor, sharedAgentDesk, sharedTable, visitorPositions } from './office-layout.mjs';
 import { officeFrame, paintOffice, project } from './office-illustration.js';
 import { roleName, t } from './language.js';
 
 const statusSymbols = { assigned: '⚑', working: '▸', submitted: '◷', returned: '↶', approved: '✓' };
+const agentTravelMs = 3600;
+const agentDoor = { x:.1, z:4.02 };
 
 export function mountOffice(container, members, studio, {
   managerDeskCount = 0, project: currentProject, tasks = [], user, helpRequests = [], agents = [], weeklyRoles = [],
   weeklyRanking = [],
-  weeklyAppearance, pinnedDeskId, fileTrips = new Map(), workFiles = [], setupOffice = false, modernOffice = false, arrivingAt,
+  weeklyAppearance, pinnedDeskId, fileTrips = new Map(), agentJobsView = [], agentIdleMs = 5 * 60_000, workFiles = [], setupOffice = false,
+  modernOffice = false, arrivingAt,
 } = {}) {
   const desks = officeDesks(members, managerDeskCount, modernOffice ? [] : agents, weeklyRoles, weeklyRanking);
+  const agentPlaces = new Map((modernOffice ? agentJobsView : [])
+    .map((job, index) => [job.id, agentJobStation(job, index)]));
   const weeklyReviewer = weeklyRoles.some(role => role.memberId === user?.id);
   const visits = helpVisits(desks, helpRequests);
   const positions = visitorPositions(desks, visits);
@@ -61,6 +66,7 @@ export function mountOffice(container, members, studio, {
   let frame, width, height, inspected, pinned;
   let animation;
   const moving = new Map();
+  let agentFrames = [];
   const filesByMember = new Map(workFiles.map(files => [files.memberId, files]));
   const waiting = workFiles.reduce((total, files) => total + files.waiting, 0);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -84,7 +90,8 @@ export function mountOffice(container, members, studio, {
       if (!trip.delivery && !trip.files) waitingFiles += trip.count;
     }
     stage.dataset.waitingFiles = String(Math.max(0, waitingFiles));
-    paintOffice(context, frame, desks, (ctx, desk, foot) => {
+    const stations = agentFrames.filter(({ agentFrame }) => agentFrame.kind === 'station');
+    paintOffice(context, frame, [...desks, ...stations], (ctx, desk, foot) => {
       if (visits.has(desk.member.id)) return;
       if (!moving.has(desk.member.id)) studio.draw(ctx, desk, foot, variations.get(desk.member.id), desk === inspected);
       visitors.get(desk.member.id)?.forEach(visitor => {
@@ -93,7 +100,7 @@ export function mountOffice(container, members, studio, {
         const foot = project(x, 0, z);
         studio.draw(ctx, visitor, foot, variations.get(visitor.member.id), visitor === inspected);
       });
-    }, weeklyAppearance?.preset, Math.max(0, waitingFiles), setupOffice, modernOffice);
+    }, weeklyAppearance?.preset, Math.max(0, waitingFiles), setupOffice, modernOffice, reducedMotion ? 0 : Date.now());
     context.save();
     context.translate(frame.ox, frame.oy);
     context.scale(frame.scale, frame.scale);
@@ -106,6 +113,27 @@ export function mountOffice(container, members, studio, {
         context.fillRect(fx + .13, fy - layer * .035, .24, .12);
         context.fillStyle = '#f0d7a0';
         context.fillRect(fx + .14, fy - layer * .035, .22, .09);
+      }
+    }
+    for (const { agentFrame: { x, z, files, kind } } of agentFrames) {
+      if (kind !== 'robot') continue;
+      const [rx, ry] = project(x, .48, z);
+      context.fillStyle = '#607b76';
+      context.fillRect(rx - .18, ry - .34, .36, .34);
+      context.fillStyle = '#243f43';
+      context.fillRect(rx - .13, ry - .29, .26, .17);
+      context.fillStyle = '#aee6cc';
+      context.fillRect(rx - .075, ry - .23, .035, .035);
+      context.fillRect(rx + .04, ry - .23, .035, .035);
+      context.strokeStyle = '#607b76';
+      context.lineWidth = .07;
+      context.beginPath();
+      context.moveTo(rx - .12, ry); context.lineTo(rx - .2, ry + .18);
+      context.moveTo(rx + .12, ry); context.lineTo(rx + .2, ry + .18);
+      context.stroke();
+      if (files) {
+        context.fillStyle = '#f0d7a0';
+        context.fillRect(rx + .12, ry - .18, .24, .12);
       }
     }
     context.restore();
@@ -231,6 +259,16 @@ export function mountOffice(container, members, studio, {
       inspect(pinned, true);
     });
   }
+  for (const place of agentPlaces.values()) {
+    const { job } = place;
+    const label = document.createElement('span');
+    label.className = 'avatar-name agent-job-name';
+    label.dataset.agentJob = job.id;
+    label.textContent = [job.name, job.pluginIcon, job.pluginName].filter(Boolean).join(' · ');
+    label.hidden = true;
+    stage.append(label);
+    place.label = label;
+  }
   if (pinned) {
     caption.classList.add('pinned');
     inspect(pinned);
@@ -298,6 +336,12 @@ export function mountOffice(container, members, studio, {
       button.style.width = Math.max(24, (desk.kind === 'agent' || visitor ? .52 : employee ? .66 : .98) * frame.scale) + 'px';
       button.style.height = Math.max(25, (desk.kind === 'agent' ? .72 : employee ? .88 : 1.42) * frame.scale) + 'px';
     }
+    for (const { label, agentFrame } of agentFrames) {
+      if (!label) continue;
+      const [x, y] = project(agentFrame.x, agentFrame.kind === 'station' ? .91 : .97, agentFrame.z);
+      label.style.left = frame.ox + x * frame.scale + 'px';
+      label.style.top = frame.oy + y * frame.scale + 'px';
+    }
     positionCaption();
   }
   function animate(now) {
@@ -321,14 +365,79 @@ export function mountOffice(container, members, studio, {
       if (trip.delivery) sceneFrame.files = progress < .5 ? trip.files : 0;
       moving.set(id, { desk, ...sceneFrame, count: trip.files, delivery: trip.delivery });
     }
+    const agentMotion = animateAgents(Date.now());
     positionAvatars();
     draw();
-    if (moving.size) animation = requestAnimationFrame(animate);
+    if (moving.size || agentMotion) animation = requestAnimationFrame(animate);
+  }
+  function animateAgents(now) {
+    agentFrames = [];
+    let agentMotion = false;
+    const pace = { travelMs:reducedMotion ? 1 : agentTravelMs, idleMs:agentIdleMs };
+    const managerPoint = { x:1.9, z:4.55 };
+    let showManager = false;
+    const starts = new Map();
+    function entryStart(job) {
+      if (!starts.has(job.id)) {
+        const previous = agentPlaces.get(job.previousJobId)?.job;
+        starts.set(job.id, previous ? Math.max(job.enteredAt, previous.routedAt ?? 0, entryStart(previous) + pace.travelMs)
+          : job.enteredAt);
+      }
+      return starts.get(job.id);
+    }
+    function anchor(reference) {
+      if (reference?.kind === 'human') {
+        const desk = desks.find(candidate => candidate.member?.id === reference.id && !candidate.away);
+        const avatar = moving.get(reference.id) ?? positions.get(reference.id);
+        return avatar ?? (desk && { x:desk.x, z:desk.z + (desk.kind === 'manager' ? 1.08 : -.35) });
+      }
+      if (reference?.kind === 'agent') {
+        const target = agentPlaces.get(reference.id);
+        return target && { x:target.x, z:target.z + .38 };
+      }
+      if (reference?.kind === 'roster') return managerPoint;
+    }
+    for (const place of agentPlaces.values()) {
+      const { job, label, x, z } = place;
+      const successor = job.status === 'handed_off' && agentPlaces.get(job.nextJobId)?.job;
+      const caller = anchor(job.caller);
+      const recipient = successor
+        ? anchor({ kind:'agent', id:job.id }) : anchor(job.recipient);
+      const presentation = agentJobPresentation({
+        ...job,
+        enteredAt:entryStart(job),
+        routedAt:successor ? entryStart(successor) : job.routedAt,
+      }, now, successor ? { ...pace, deliveryMs:pace.travelMs / 2 } : pace);
+      const phase = presentation?.phase;
+      const visible = Boolean(phase && (phase !== 'entering' || caller)
+        && (!['delivering', 'idle', 'exiting'].includes(phase) || recipient));
+      label.hidden = !visible;
+      if (!visible) continue;
+      const { progress } = presentation;
+      showManager ||= phase === 'entering' && progress <= .5 && job.caller?.kind === 'roster'
+        || phase === 'delivering' && job.recipient?.kind === 'roster';
+      const station = { x, z };
+      const idle = !reducedMotion && (phase === 'idle' || phase === 'exiting')
+        ? agentIdlePosition(recipient, station, (phase === 'idle' ? progress : 1) * agentIdleMs, pace.travelMs)
+        : recipient;
+      const agentFrame = agentJobFrame(phase, progress, { door:agentDoor, caller, station, recipient, idle }, 1);
+      label.dataset.agentPhase = phase;
+      label.dataset.carryingFiles = String(agentFrame.files);
+      agentFrames.push({ ...place, agentFrame });
+      agentMotion ||= !reducedMotion && (phase === 'working' && job.status === 'running'
+        || phase === 'entering' && progress < 1 || phase === 'delivering'
+        || phase === 'exiting' || phase === 'idle' && agentIdleMs != null);
+    }
+    if (showManager) agentFrames.push({ agentFrame:{ kind:'robot', ...managerPoint, files:0 } });
+    return agentMotion;
   }
   const observer = new ResizeObserver(resize);
   observer.observe(stage);
   resize();
-  if (!reducedMotion && (fileTrips.size || performance.now() - arrivingAt < 3600)) animate(performance.now());
+  if (agentPlaces.size || !reducedMotion && (fileTrips.size || performance.now() - arrivingAt < 3600)) {
+    if (reducedMotion) { animateAgents(Date.now() + 2); positionAvatars(); draw(); }
+    else animate(performance.now());
+  }
   return () => {
     events.abort();
     observer.disconnect();

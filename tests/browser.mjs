@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -18,6 +18,67 @@ const initialEvidence = 'The first draft is ready.';
 const returnReason = 'Please include a link to the revised message.';
 const revisedEvidence = 'https://example.org/submissions/welcome';
 const approvalReason = 'I checked the revised message and its link.';
+
+test('the project worktable sends a brief to the manager and updates the result', async t => {
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL:'https://office.test' });
+  const staticRoot = new URL('../web/dist/', import.meta.url);
+  const index = await readFile(new URL('index.html', staticRoot), 'utf8');
+  const assets = [...index.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)].map(match => match[1]);
+  await page.route('https://office.test/', route => route.fulfill({ contentType:'text/html', body:index }));
+  const assetTypes = { js:'text/javascript', css:'text/css' };
+  for (const path of assets) {
+    const body = await readFile(new URL(path, staticRoot));
+    await page.route(`https://office.test/${path}`, route =>
+      route.fulfill({ contentType:assetTypes[path.split('.').at(-1)], body }));
+  }
+  await page.route('**/*.woff2', route => route.abort());
+  const owner = { id:1, name:ownerName, role:'owner' };
+  let result;
+  let delegatedJobs = [];
+  await page.route('**/api/state', route => route.fulfill({ json:{
+    user:owner, members:[owner], company:{ id:5, name:'Office' }, project:{ id:8, name:projectName },
+    managerDeskCount:0, tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{ preset:'classic' },
+    agents:[{ id:7, name:'Roster entry' }], agentJobs:result ? [result.job, ...delegatedJobs] : [],
+  } }));
+  await page.route('**/api/profile', route => route.fulfill({ json:{ required:false, card:{} } }));
+  await page.route('**/api/company/projects/8/roster', route => route.fulfill({
+    json:{ roles:[{ role:'manager', model:'Manager model' }] },
+  }));
+  await page.route('**/api/company/projects/8/jobs', async route => {
+    assert.deepEqual(route.request().postDataJSON(), { brief:'Prepare a concise welcome guide.' });
+    result = { job:{ id:9, name:'Manager model', rosterRole:'manager', status:'running',
+      caller:{ kind:'human', id:1 }, createdAt:new Date().toISOString() } };
+    await route.fulfill({ json:{ id:9 } });
+  });
+  await page.route('**/api/company/projects/8/jobs/9', route => route.fulfill({ json:result }));
+  await page.goto('/');
+  await page.locator('.office-panel').waitFor();
+  assert.equal(await page.locator('[data-desk-kind="agent"], [data-agent-job]').count(), 0);
+  await page.getByRole('button', { name:'Shared worktable', exact:true }).click();
+  await page.getByRole('button', { name:'Project agent jobs' }).click();
+  const jobs = page.getByRole('dialog');
+  await jobs.getByText('Manager model', { exact:true }).waitFor();
+  await jobs.getByLabel('Project brief').fill('Prepare a concise welcome guide.');
+  await jobs.getByRole('button', { name:'Send to manager' }).click();
+  await jobs.getByText('Working', { exact:true }).first().waitFor();
+  await jobs.getByRole('button', { name:'Close', exact:true }).click();
+  await page.getByRole('button', { name:'Close board' }).click();
+  delegatedJobs = [{ id:10, name:'Worker model', rosterRole:'developer', status:'running', parentJobId:9,
+    caller:{ kind:'agent', id:9 }, pluginName:'Graphify', pluginIcon:'G', createdAt:new Date().toISOString() }];
+  const worker = page.locator('[data-agent-job="10"]');
+  await worker.and(page.locator('[data-agent-phase="entering"]')).waitFor({ timeout:10000 });
+  await worker.and(page.locator('[data-agent-phase="working"]')).waitFor({ timeout:10000 });
+  assert.equal(await worker.textContent(), 'Worker model · G · Graphify');
+  await page.getByRole('button', { name:'Shared worktable', exact:true }).click();
+  await page.getByRole('button', { name:'Project agent jobs' }).click();
+  await jobs.getByRole('button', { name:'Working' }).click();
+  result = { job:{ ...result.job, status:'delivered', recipient:{ kind:'human', id:1 },
+    finishedAt:new Date().toISOString() }, deliverable:'The welcome guide is ready.' };
+  await jobs.getByText('The welcome guide is ready.', { exact:true }).waitFor({ timeout:10000 });
+});
 
 test('a new owner resumes company setup after signing in again', async t => {
   const browser = await chromium.launch(process.env.CHROME_PATH

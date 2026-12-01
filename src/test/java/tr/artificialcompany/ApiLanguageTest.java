@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = OfficeApi.class, properties = {"spring.datasource.password=", "spring.sql.init.mode=never"})
 @Import({Accounts.class, Tasks.class, HelpBoard.class, OfficeAccess.class, Performance.class, ScoreReviews.class,
-        Agents.class, WeeklySelection.class})
+        Agents.class, WeeklySelection.class, ProjectAgentJobs.class})
 @ImportAutoConfiguration({DataSourceAutoConfiguration.class, JdbcTemplateAutoConfiguration.class})
 @TestExecutionListeners(DependencyInjectionTestExecutionListener.class)
 class ApiLanguageTest {

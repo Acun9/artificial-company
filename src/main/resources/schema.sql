@@ -40,6 +40,45 @@ ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS weekly_candidate boolean NOT NULL
 ALTER TABLE ac_member ALTER COLUMN username TYPE varchar(254);
 ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS default_reviewer_id bigint REFERENCES ac_member(id);
 
+CREATE TABLE IF NOT EXISTS ac_project_agent_job (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    human_caller_id bigint,
+    manager_position integer CHECK (manager_position >= 0),
+    parent_id bigint,
+    previous_id bigint UNIQUE,
+    roster_role varchar(16) NOT NULL CHECK (roster_role IN ('manager', 'developer', 'tester')),
+    roster_position integer NOT NULL CHECK (roster_position >= 0),
+    model varchar(100) NOT NULL,
+    name varchar(100) NOT NULL,
+    plugin_name varchar(100),
+    plugin_icon varchar(200),
+    input text NOT NULL,
+    deliverable text,
+    failure varchar(24),
+    status varchar(12) NOT NULL DEFAULT 'queued'
+        CHECK (status IN ('queued', 'running', 'waiting', 'succeeded', 'handed_off', 'delivered', 'failed')),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    started_at timestamptz,
+    completed_at timestamptz,
+    finished_at timestamptz,
+    CHECK ((human_caller_id IS NULL) <> (manager_position IS NULL)),
+    CHECK ((deliverable IS NOT NULL) = (status IN ('succeeded', 'handed_off', 'delivered'))),
+    CHECK ((failure IS NOT NULL) = (status = 'failed')),
+    CHECK ((completed_at IS NOT NULL) = (status IN ('succeeded', 'handed_off', 'delivered', 'failed'))),
+    CHECK ((finished_at IS NOT NULL) = (status IN ('handed_off', 'delivered', 'failed'))),
+    FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id),
+    FOREIGN KEY (human_caller_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id),
+    FOREIGN KEY (parent_id, project_id, company_id) REFERENCES ac_project_agent_job(id, project_id, company_id),
+    FOREIGN KEY (previous_id, project_id, company_id) REFERENCES ac_project_agent_job(id, project_id, company_id),
+    UNIQUE (id, project_id, company_id)
+);
+
+CREATE INDEX IF NOT EXISTS ac_project_agent_job_scope ON ac_project_agent_job(company_id, project_id, id);
+ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS lease_until timestamptz;
+CREATE INDEX IF NOT EXISTS ac_project_agent_job_lease ON ac_project_agent_job(lease_until) WHERE lease_until IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS ac_task (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     company_id bigint NOT NULL,

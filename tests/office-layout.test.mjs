@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deskTasks, fileTripFrame, helpVisits, officeDesks, projectColor, sharedTable, visitorPositions } from '../web/office-layout.mjs';
+import { agentIdlePosition, agentJobFrame, agentJobPresentation, deskTasks, fileTripFrame, helpVisits, officeDesks, projectColor, sharedTable, visitorPositions } from '../web/office-layout.mjs';
 
 const owner = { id: 'owner', name: 'Ada', role: 'owner' };
 const team = 'ABCDEF'.split('').map(id => ({ id, name: id, role: 'employee' }));
@@ -13,6 +13,62 @@ test('two files share one round trip from the employee’s desk to the worktable
   assert.deepEqual(fileTripFrame(home, table, .5, 2), { ...table, files: 2 });
   assert.deepEqual(fileTripFrame(home, table, .75, 2), { x: 3, z: 4, files: 2 });
   assert.deepEqual(fileTripFrame(home, table, 1, 2), { ...home, files: 0 });
+});
+
+test('a real agent job enters, works as a station, delivers, then idles near the recipient', () => {
+  const door = { x: .1, z: 4 };
+  const caller = { x: 4, z: 3.95 };
+  const station = { x: 1.5, z: 3.25 };
+  const recipient = { x: 7, z: 5 };
+  assert.deepEqual(agentJobFrame('entering', 0, { door, caller, station, recipient }, 1), { kind:'robot', ...door, files:0 });
+  assert.deepEqual(agentJobFrame('entering', .5, { door, caller, station, recipient }, 1), { kind:'robot', ...caller, files:1 });
+  assert.deepEqual(agentJobFrame('entering', 1, { door, caller, station, recipient }, 1), { kind:'robot', ...station, files:1 });
+  assert.deepEqual(agentJobFrame('working', .4, { door, caller, station, recipient }, 1), { kind:'station', ...station, files:1 });
+  assert.deepEqual(agentJobFrame('delivering', .5, { door, caller, station, recipient }, 1), { kind:'robot', x:4.25, z:4.125, files:1 });
+  assert.deepEqual(agentJobFrame('delivering', 1, { door, caller, station, recipient }, 1), { kind:'robot', ...recipient, files:0 });
+  assert.deepEqual(agentJobFrame('idle', .5, { door, caller, station, recipient }, 1), { kind:'robot', x:7, z:5.18, files:0 });
+  assert.deepEqual(agentJobFrame('exiting', 0, { door, caller, station, recipient }, 1), { kind:'robot', ...recipient, files:0 });
+  assert.deepEqual(agentJobFrame('exiting', 1, { door, caller, station, recipient }, 1), { kind:'robot', ...door, files:0 });
+});
+
+test('only real working or delegated job events create stations', () => {
+  const jobs = [
+    { id:'parent', status:'waiting' },
+    { id:'child', status:'running', caller:{ kind:'agent', id:'parent' } },
+    { id:'done', status:'delivered', recipient:{ kind:'human', id:1 }, routedAt:0 },
+  ];
+  const phases = jobs.map(job => agentJobPresentation(job, 200, { travelMs:100 }).phase);
+  assert.deepEqual(phases, ['working', 'working', 'idle']);
+});
+
+test('agent presentation follows real execution and routing even if both arrive in one poll', () => {
+  const pace = { travelMs: 100, idleMs: 250 };
+  const active = { status:'running', enteredAt:1000 };
+  assert.deepEqual(agentJobPresentation({ ...active, status:'queued' }, 1200, pace), { phase:'entering', progress:1 });
+  assert.deepEqual(agentJobPresentation(active, 1100, pace), { phase:'working', progress:0 });
+  assert.deepEqual(agentJobPresentation({ ...active, status:'succeeded' }, 1500, pace), { phase:'holding', progress:0 });
+  const done = { ...active, status:'delivered', routedAt:1005, recipient:{ kind:'human', id:1 } };
+  assert.deepEqual(agentJobPresentation(done, 1050, pace), { phase:'entering', progress:.5 });
+  assert.deepEqual(agentJobPresentation(done, 1150, pace), { phase:'delivering', progress:.5 });
+  assert.deepEqual(agentJobPresentation(done, 1200, pace), { phase:'idle', progress:0 });
+  assert.deepEqual(agentJobPresentation(done, 1500, pace), { phase:'exiting', progress:.5 });
+  assert.equal(agentJobPresentation(done, 1550, pace), undefined);
+  assert.equal(agentJobPresentation({ ...active, status:'failed' }, 1150, pace), undefined);
+  assert.equal(agentJobPresentation({ id:1, name:'Roster model' }, 1150, pace), undefined);
+  assert.deepEqual(agentJobPresentation({ ...done, routedAt:1140 }, 1165, { ...pace, deliveryMs:50 }),
+    { phase:'delivering', progress:.5 });
+  assert.deepEqual(agentJobPresentation(done, 3200, { travelMs:100 }), { phase:'idle', progress:0 });
+});
+
+test('an idle agent roams near the left workspace and exits from its actual position', () => {
+  const recipient = { x:7, z:5 };
+  const station = { x:1.5, z:3.25 };
+  const door = { x:.1, z:4 };
+  assert.deepEqual(agentIdlePosition(recipient, station, 0, 100), recipient);
+  const idle = agentIdlePosition(recipient, station, 140, 100);
+  assert.ok(idle.x < 2 && idle.z < 4);
+  assert.deepEqual(agentJobFrame('idle', .6, { recipient, idle }, 1), { kind:'robot', ...idle, files:0 });
+  assert.deepEqual(agentJobFrame('exiting', 0, { door, recipient, idle }, 1), { kind:'robot', ...idle, files:0 });
 });
 
 test('the shared table stays centered between the employees and weekly managers', () => {

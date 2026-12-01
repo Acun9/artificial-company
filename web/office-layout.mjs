@@ -13,6 +13,81 @@ export function fileTripFrame(home, table, progress, files) {
   };
 }
 
+function robotTripFrame(door, caller, station, progress, files) {
+  const elapsed = Math.max(0, Math.min(progress, 1));
+  const firstLeg = Math.min(elapsed * 2, 1);
+  const secondLeg = Math.max((elapsed - .5) * 2, 0);
+  const from = elapsed < .5 ? door : caller;
+  const to = elapsed < .5 ? caller : station;
+  const leg = elapsed < .5 ? firstLeg : secondLeg;
+  return {
+    x: from.x + (to.x - from.x) * leg,
+    z: from.z + (to.z - from.z) * leg,
+    files: elapsed >= .5 ? files : 0,
+  };
+}
+
+export function agentJobStation(job, index) {
+  return {
+    kind: 'station', job,
+    x: Number((1.1 + Math.floor(index / 3) * .8).toFixed(2)),
+    z: Number((2.45 + (index % 3) * .8).toFixed(2)),
+  };
+}
+
+export function agentJobPresentation(job, now, { travelMs, deliveryMs = travelMs, idleMs }) {
+  if (!['queued', 'running', 'waiting', 'succeeded', 'handed_off', 'delivered'].includes(job.status)) return undefined;
+  const arrivedAt = (job.enteredAt ?? -Infinity) + travelMs;
+  if (now < arrivedAt || job.status === 'queued') {
+    return { phase:'entering', progress:Math.max(0, Math.min(1, (now - (job.enteredAt ?? -Infinity)) / travelMs)) };
+  }
+  if (job.status === 'running' || job.status === 'waiting') return { phase:'working', progress:0 };
+  if (job.status === 'succeeded' || !job.recipient || job.routedAt == null) return { phase:'holding', progress:0 };
+  const deliveredAt = Math.max(arrivedAt, job.routedAt) + deliveryMs;
+  if (now < deliveredAt) return { phase:'delivering', progress:Math.max(0, 1 - (deliveredAt - now) / deliveryMs) };
+  if (idleMs == null) return { phase:'idle', progress:0 };
+  const leavingAt = deliveredAt + idleMs;
+  if (now < leavingAt) return { phase:'idle', progress:(now - deliveredAt) / idleMs };
+  if (now < leavingAt + travelMs) return { phase:'exiting', progress:(now - leavingAt) / travelMs };
+}
+
+export function agentIdlePosition(recipient, station, elapsedMs, travelMs) {
+  const walking = Math.min(1, elapsedMs / travelMs);
+  const roaming = Math.max(0, elapsedMs - travelMs) / travelMs;
+  return {
+    x: recipient.x + (station.x - recipient.x) * walking + .28 * Math.sin(roaming * Math.PI),
+    z: recipient.z + (station.z - recipient.z) * walking + .22 * Math.sin(roaming * Math.PI * 2),
+  };
+}
+
+export function agentJobFrame(phase, progress, { door, caller, station, recipient, idle }, files) {
+  const elapsed = Math.max(0, Math.min(progress, 1));
+  if (phase === 'entering') {
+    const frame = robotTripFrame(door, caller, station, elapsed, files);
+    return { kind:'robot', ...frame };
+  }
+  if (phase === 'working') return { kind:'station', ...station, files };
+  if (phase === 'holding') return { kind:'robot', ...station, files };
+  if (phase === 'delivering') return {
+    kind:'robot',
+    x: station.x + (recipient.x - station.x) * elapsed,
+    z: station.z + (recipient.z - station.z) * elapsed,
+    files: elapsed < 1 ? files : 0,
+  };
+  if (phase === 'exiting') {
+    const start = idle ?? recipient;
+    return {
+      kind:'robot',
+      x: start.x * (1 - elapsed) + door.x * elapsed,
+      z: start.z * (1 - elapsed) + door.z * elapsed,
+      files:0,
+    };
+  }
+  return {
+    kind:'robot', ...(idle ?? { x:recipient.x, z:recipient.z + Math.sin(elapsed * Math.PI) * .18 }), files:0,
+  };
+}
+
 export function projectColor(id) {
   const value = Number(id);
   const index = Number.isInteger(value) ? Math.abs(value) % projectColors.length : 0;

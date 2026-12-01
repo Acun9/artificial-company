@@ -46,6 +46,7 @@ let pendingSetup = null;
 let codexCliStatus;
 let profile;
 let arrivingAt;
+let agentJobsView = [];
 
 function html(value) {
   return String(value ?? '').replace(/[&<>"']/g, char =>
@@ -197,7 +198,7 @@ function taskPanel() {
 
 function officePanel() {
   const { members, managerDeskCount, agents = [] } = state;
-  const deskCount = officeDesks(members, managerDeskCount, agents).length;
+  const deskCount = officeDesks(members, managerDeskCount, profile?.card || agentJobsView.length ? [] : agents).length;
   const appearance = state.weeklyAppearance;
   return `<main class="office-panel" aria-label="${t.pages.office}" data-desk-count="${deskCount}">
     <div class="office-stage" data-office-preset="${html(appearance.preset)}"><div class="office-canvas"></div></div>
@@ -327,7 +328,8 @@ function renderWorkspace(preserveOfficeState = false) {
   if (page === 'office') {
     root.innerHTML = officePanel();
     startScene(state.members.map(member => member.id === user.id ? { ...member, card: profile?.card } : member),
-      { ...state, pinnedDeskId, fileTrips: officeFileTrips, modernOffice: Boolean(profile?.card), arrivingAt });
+      { ...state, pinnedDeskId, fileTrips: officeFileTrips, agentJobsView,
+        modernOffice: Boolean(profile?.card || agentJobsView.length), arrivingAt });
     return;
   }
   root.innerHTML = `<div class="app-shell">
@@ -350,8 +352,61 @@ function sharedBoardNavigation() {
   return `<div class="shared-board-navigation"><nav aria-label="${t.sharedTable}">
     ${[['tasks', t.myTasks], ['help', t.sharedHelp], ['performance', t.pages.performance], ['team', t.pages.team]].map(([id, label]) =>
       `<button type="button" class="btn secondary" data-board="${id}" ${page === id ? 'aria-current="page"' : ''}>${label}</button>`).join('')}
-  ${state.user.role === 'owner' ? button('project-roster', t.projectRoster, 'team', 'secondary') : ''}
+  ${state.user.role === 'owner' ? button('project-roster', t.projectRoster, 'team', 'secondary')
+    + button('project-jobs', t.projectJobs, 'agents', 'secondary') : ''}
   </nav><button type="button" class="icon-button" data-board="office" aria-label="${t.closeBoard}">${icon('close')}</button></div>`;
+}
+
+function projectJobOutput(result) {
+  return result?.deliverable || (result?.failure && (t.jobFailures[result.failure] ?? t.jobFailures.failed)) || '';
+}
+
+function projectJobsDialog(details) {
+  const manager = details.manager;
+  return `${dialogHeader(t.projectJobs, state.project.name)}
+    <div class="modal-body form-stack">
+      ${manager ? `<p class="muted">${t.rosterManager} · <strong>${html(manager.model)}</strong></p>
+        <form class="form-stack" data-form="project-brief"><label class="field"><span>${t.jobBrief}</span>
+          <textarea name="brief" rows="4" maxlength="8000" required></textarea></label>
+          ${formMessage()}<div class="modal-footer">${submit(t.jobSend)}</div></form>`
+        : `<p class="muted">${t.jobManagerMissing}</p>`}
+      <ul class="team-list" data-project-job-list>${projectJobList(details)}</ul>
+      <section data-project-job-result aria-live="polite" ${details.jobId == null ? 'hidden' : ''}>
+        <h3>${t.jobResult}</h3>
+        <p data-job-status>${html(t.jobStatuses[details.result?.job.status])}</p>
+        <p class="task-description" data-job-output>${html(projectJobOutput(details.result))}</p>
+      </section>
+    </div>`;
+}
+
+function projectJobList(details) {
+  const jobs = state.agentJobs ?? [];
+  const jobsById = new Map(jobs.map(job => [job.id, job]));
+  const roots = jobs.filter(job => job.rosterRole === 'manager' && !job.parentJobId && !job.previousJobId);
+  function statusFor(job) {
+    let current = job;
+    while (jobsById.has(current.nextJobId)) current = jobsById.get(current.nextJobId);
+    return t.jobStatuses[current.status] ?? '';
+  }
+  return roots.reverse().map(job => `<li class="person-row"><strong>${html(job.name)} · #${job.id}</strong>
+    <button type="button" class="btn secondary" data-job-id="${job.id}"
+      aria-pressed="${job.id === details.jobId}">${statusFor(job)}</button></li>`).join('');
+}
+
+async function refreshProjectJob(details) {
+  if (details?.kind !== 'project-jobs' || details.jobId == null) return;
+  const jobId = details.jobId;
+  const result = await api(`company/projects/${details.projectId}/jobs/${jobId}`);
+  if (activeDialog !== details || details.jobId !== jobId) return;
+  details.result = result;
+  const section = dialog.querySelector('[data-project-job-result]');
+  section.hidden = false;
+  const status = section.querySelector('[data-job-status]');
+  const output = section.querySelector('[data-job-output]');
+  const message = projectJobOutput(result);
+  const statusText = t.jobStatuses[result.job.status] ?? '';
+  if (status.textContent !== statusText) status.textContent = statusText;
+  if (output.textContent !== message) output.textContent = message;
 }
 
 function projectRosterDialog(details) {
@@ -700,6 +755,7 @@ function renderDialog(details) {
     : details.kind === 'weekly-appearance' ? appearanceDialog()
     : details.kind === 'company-setup' ? setupGuide(details.status)
     : details.kind === 'project-roster' ? projectRosterDialog(details)
+    : details.kind === 'project-jobs' ? projectJobsDialog(details)
     : details.kind === 'profile' ? profileDialog(details.edit)
     : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}<div class="modal-body">${button('company-setup', t.companySetup, 'building', 'secondary')} ${button('logout', t.signOut, 'logout', 'secondary')}</div>`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
@@ -714,7 +770,7 @@ function openDialog(details, trigger) {
   renderDialog(details);
   dialog.showModal();
   const initialField = { 'personal-settings': '[data-language]', 'office-layout': '[data-manager-desks]',
-    'weekly-appearance': 'select[name="preset"]' }[details.kind];
+    'weekly-appearance': 'select[name="preset"]', 'project-jobs': 'textarea[name="brief"]' }[details.kind];
   if (details.kind !== 'detail') dialog.querySelector(initialField || 'input')?.focus();
 }
 
@@ -778,6 +834,16 @@ function applyState(next) {
       if (!seen.has(pickup.id)) officeFileTrips.set(pickup.memberId, { ...pickup, started: performance.now() });
     }
   }
+  const earlierJobs = new Map((sameWorkspace ? agentJobsView : []).map(job => [job.id, job]));
+  const witnessedAt = Date.now();
+  agentJobsView = (next.agentJobs ?? []).map(job => {
+    const earlier = earlierJobs.get(job.id);
+    return {
+      ...job,
+      enteredAt: earlier?.enteredAt ?? (sameWorkspace ? witnessedAt : Date.parse(job.createdAt)),
+      routedAt: job.finishedAt ? (earlier?.routedAt ?? (sameWorkspace ? witnessedAt : Date.parse(job.finishedAt))) : undefined,
+    };
+  });
   const focused = document.activeElement;
   state = next;
   renderWorkspace(sameWorkspace);
@@ -813,6 +879,16 @@ function applyState(next) {
     if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
   } else if (activeDialog?.kind === 'office-layout') {
     dialog.querySelector('[data-manager-desks]').value = String(next.managerDeskCount);
+  } else if (activeDialog?.kind === 'project-jobs') {
+    if (!sameWorkspace) closeDialog();
+    else {
+      const list = dialog.querySelector('[data-project-job-list]');
+      const markup = projectJobList(activeDialog);
+      if (activeDialog.renderedJobs !== markup) {
+        list.innerHTML = markup;
+        activeDialog.renderedJobs = markup;
+      }
+    }
   } else if (!dialog.open && !focused?.isConnected) {
     const focusableSelector = ['[data-manager-desks]', '[data-language]'].find(selector => focused?.matches(selector));
     const replacement = focusableSelector
@@ -923,7 +999,13 @@ async function sync() {
           renderEmptyOffice();
           openDialog({ kind: 'profile', edit: true }, root.querySelector('[data-action="edit-profile"]'));
         }
-      } else applyState(next);
+      } else {
+        applyState(next);
+        const details = activeDialog;
+        if (details?.kind === 'project-jobs' && !['delivered', 'failed'].includes(details.result?.job.status)) {
+          await refreshProjectJob(details);
+        }
+      }
     }
     return true;
   } catch (error) {
@@ -1163,6 +1245,35 @@ document.addEventListener('click', async event => {
     }
     return;
   }
+  if (target.dataset.action === 'project-jobs' && state?.user.role === 'owner') {
+    const projectId = state.project.id;
+    try {
+      const { roles } = await api(`company/projects/${projectId}/roster`);
+      if (state?.project.id === projectId && !dialog.open) {
+        openDialog({ kind:'project-jobs', projectId, manager:roles.find(role => role.role === 'manager') }, target);
+      }
+    } catch (error) {
+      if (error.status === 401) showAuth(true);
+      else notify(error.key, error.message);
+    }
+    return;
+  }
+  if (target.dataset.jobId && activeDialog?.kind === 'project-jobs') {
+    const details = activeDialog;
+    details.jobId = Number(target.dataset.jobId);
+    details.result = undefined;
+    for (const button of dialog.querySelectorAll('[data-job-id]')) {
+      button.setAttribute('aria-pressed', String(button === target));
+    }
+    dialog.querySelector('[data-project-job-result]').hidden = true;
+    try {
+      await refreshProjectJob(details);
+    } catch (error) {
+      if (error.status === 401) showAuth(true);
+      else notify(error.key, error.message);
+    }
+    return;
+  }
   if (pendingSetup && target.dataset.action === 'close') { closeDialog(); return; }
   if (pendingSetup && target.dataset.action === 'logout') {
     mutate('logout', {}, () => { showAuth(true); notify('signedOut'); });
@@ -1322,6 +1433,19 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (!state || !activeDialog) return;
+  if (kind === 'project-brief' && activeDialog.kind === 'project-jobs' && state.user.role === 'owner') {
+    const details = activeDialog;
+    mutate(`company/projects/${details.projectId}/jobs`, { brief:data.brief }, async result => {
+      if (activeDialog === details) {
+        form.reset();
+        details.jobId = result.id;
+        details.result = undefined;
+        dialog.querySelector('[data-project-job-result]').hidden = true;
+      }
+      await sync();
+    }, form);
+    return;
+  }
   if (kind === 'project-roster' || kind === 'roster-project-create') {
     const details = activeDialog;
     if (details.kind !== 'project-roster') return;

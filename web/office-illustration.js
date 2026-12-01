@@ -36,7 +36,7 @@ const seatingThemes = {
     seam:'#bea9c3', rug:['#918aa4','#beb3c3'] },
 };
 
-export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0, setupOffice = false, modernOffice = false) {
+export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0, setupOffice = false, modernOffice = false, animationTime = 0) {
   const seating = seatingThemes[preset] || seatingThemes.classic;
   ctx.save();
   ctx.translate(frame.ox, frame.oy);
@@ -306,6 +306,20 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
       rect(w * .65, h * .40, .045, .04, '#aee6cc');
     });
   }
+  function agentStation(station) {
+    const { x, z } = station;
+    const tick = station.job.status === 'running' ? Math.floor(animationTime / 200) : 0;
+    shadow(x, z, .28, .30, .14);
+    box(x - .25, .02, z - .26, .50, .72, .52, ['#cbd9d2', '#829d96', '#607b76']);
+    wallPane(x + .251, .34, z - .18, .36, .32, false, (width, height) => {
+      rect(0, 0, width, height, '#243f43');
+      for (let row = 0; row < 3; row++) {
+        rect(.05 + ((row + tick) % 2) * .08, .055 + row * .085, .035, .045, '#aee6cc');
+        rect(.19 + ((row + tick + 1) % 2) * .06, .055 + row * .085, .035, .045, '#d5b66f');
+      }
+    });
+    box(x - .18, .74, z - .18, .36, .06, .36, ['#8eaaa1', '#637f78', '#506b66']);
+  }
   function glass(x,z,w,d) {
     const alongX=w>d, len=alongX?w:d, h=1.54;
     box(x,0,z,w,.13,d,trim);
@@ -416,6 +430,10 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
   add(10.52,3.90,()=>plant(10.52,.012,3.90,.78,9));
   add(.61,6.18,()=>plant(.61,.012,6.18,1.00,13,true));
   for(const desk of desks) {
+    if (desk.kind === 'station') {
+      add(desk.x, desk.z, () => agentStation(desk));
+      continue;
+    }
     if (desk.kind === 'agent') {
       add(desk.x, desk.z, () => agentDesk(desk));
       continue;
