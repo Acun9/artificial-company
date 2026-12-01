@@ -18,7 +18,9 @@ To build the JAR from a fresh copy, run `npm.cmd ci`, then `npm.cmd run build`, 
 
 New companies open in an empty office with a setup guide. Configure a GitHub OAuth app on the server before the first owner connects. For the default local installation, use `http://127.0.0.1:8080` for the homepage and `http://127.0.0.1:8080/api/company/github/callback` for the callback. Use the same hostname and port in the browser. [Create a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
 
-Set `AC_GITHUB_CLIENT_ID`, `AC_GITHUB_CLIENT_SECRET` and `AC_GITHUB_CALLBACK_URL` in the server environment, then start or restart **Start.cmd**. Keep the client secret on the server. The owner can connect a personal GitHub account or enter an organization name and authorize as an active administrator of that organization. The app saves the verified account ID and login. Repository operations and optional CLI, API and workspace integrations are planned for later stages.
+Set `AC_GITHUB_CLIENT_ID`, `AC_GITHUB_CLIENT_SECRET` and `AC_GITHUB_CALLBACK_URL` in the server environment, then start or restart **Start.cmd**. Keep the client secret on the server. The owner can connect a personal GitHub account or enter an organization name and authorize as an active administrator of that organization. The app saves the verified account ID and login.
+
+After setup, **Check Codex CLI** checks the local login under the operating-system account running the server. The `codex` executable must be available to that process. The owner can open **Project roster** at the shared worktable, choose or create a project, and save Codex model names for the manager, developers and tester. The developers field accepts one model name per line. Saving a roster records the configuration for that project.
 
 ## Try it with two accounts
 

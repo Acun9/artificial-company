@@ -68,4 +68,49 @@ test('after GitHub setup an owner creates, views and reopens a saved profile', a
   await page.reload();
   await page.locator('[data-desk-kind="owner"]').click();
   await modal.getByText('Senior Software Developer', { exact: false }).waitFor();
+  await page.route('**/api/company/github', route => route.fulfill({ json: {
+    configured: true, connected: true, canConnect: true, login: 'studio'
+  }}));
+  const statuses = ['not-ready', 'ready'];
+  await page.route('**/api/company/codex-cli/status', route => {
+    assert.equal(route.request().method(), 'POST');
+    return route.fulfill({ json: { status: statuses.shift() ?? 'ready' } });
+  });
+  await modal.getByRole('button', { name: 'Settings', exact: true }).click();
+  await modal.getByRole('button', { name: 'Company setup', exact: true }).click();
+  const check = modal.getByRole('button', { name: 'Check Codex CLI', exact: true });
+  await check.click();
+  await modal.getByText('Codex CLI login could not be confirmed.', { exact: true }).waitFor();
+  await check.click();
+  await modal.getByText('Codex CLI is signed in.', { exact: true }).waitFor();
+
+  const projects = [{ id: 1, name: 'Office' }];
+  const rosters = new Map();
+  await page.route('**/api/company/projects', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: projects });
+    const project = { id: 2, name: route.request().postDataJSON().name };
+    projects.push(project);
+    return route.fulfill({ json: project });
+  });
+  await page.route('**/api/company/projects/*/roster', route => {
+    const id = Number(new URL(route.request().url()).pathname.split('/').at(-2));
+    if (route.request().method() === 'POST') rosters.set(id, route.request().postDataJSON().roles);
+    return route.fulfill({ json: { roles: rosters.get(id) ?? [] } });
+  });
+  await modal.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Shared worktable', exact: true }).click();
+  await page.getByRole('button', { name: 'Project roster', exact: true }).click();
+  await modal.getByLabel('Manager', { exact: true }).fill('codex-lead');
+  await modal.getByLabel('Developers (one model per line)', { exact: true }).fill('codex-dev-a\ncodex-dev-b');
+  await modal.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Project roster saved.', { exact: true }).waitFor();
+  await modal.getByLabel('New project name', { exact: true }).fill('Second office');
+  await modal.getByRole('button', { name: 'Create project', exact: true }).click();
+  await modal.getByRole('option', { name: 'Second office' }).waitFor({ state: 'attached' });
+  await modal.getByLabel('Tester', { exact: true }).fill('codex-test');
+  await modal.getByRole('button', { name: 'Save', exact: true }).click();
+  await modal.getByLabel('Project', { exact: true }).selectOption({ label: 'Office' });
+  await page.waitForFunction(() => document.querySelector('input[name="manager"]')?.value === 'codex-lead');
+  assert.equal(await modal.getByLabel('Tester', { exact: true }).inputValue(), '');
+  assert.deepEqual(rosters.get(2), [{ role: 'tester', model: 'codex-test' }]);
 });

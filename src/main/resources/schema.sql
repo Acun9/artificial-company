@@ -14,6 +14,16 @@ CREATE TABLE IF NOT EXISTS ac_project (
     UNIQUE (id, company_id)
 );
 
+CREATE TABLE IF NOT EXISTS ac_project_agent_role (
+    project_id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    role varchar(16) NOT NULL CHECK (role IN ('manager', 'developer', 'tester')),
+    position integer NOT NULL CHECK (position >= 0),
+    model varchar(100) NOT NULL,
+    PRIMARY KEY (project_id, role, position),
+    FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id)
+);
+
 CREATE TABLE IF NOT EXISTS ac_member (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     company_id bigint NOT NULL,

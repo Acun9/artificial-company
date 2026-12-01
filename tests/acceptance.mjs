@@ -80,6 +80,31 @@ function browserSession(language) {
   };
 }
 
+test('only the owner can create projects and the project list stays in the company', async () => {
+  const owner = browserSession(), employee = browserSession(), outsider = browserSession();
+  const login = { username: 'project_worker_' + unique, password };
+  const company = { company: 'Project Studio', project: 'First office', name: 'Ada', password };
+  await owner('POST', '/register', { ...company, username: 'project_owner_' + unique });
+  await outsider('POST', '/register', { ...company, username: 'project_outsider_' + unique });
+  await owner('POST', '/members', { ...login, name: 'Can' });
+  await employee('POST', '/login', login);
+  await employee('POST', '/company/projects', { name: 'Restricted' }, 403);
+  await owner('POST', '/company/projects', { name: 'Second office' });
+  const projects = await owner('GET', '/company/projects');
+  assert.deepEqual(projects.map(project => project.name), ['First office', 'Second office']);
+  assert.deepEqual((await outsider('GET', '/company/projects')).map(project => project.name), ['First office']);
+  const route = id => `/company/projects/${id}/roster`;
+  const first = { roles: [{ role: 'developer', model: 'codex-dev' }, { role: 'manager', model: 'codex-lead' }] };
+  const second = { roles: [{ role: 'tester', model: 'codex-test' }] };
+  await owner('POST', route(projects[0].id), first);
+  await owner('POST', route(projects[1].id), second);
+  await outsider('GET', route(projects[0].id), undefined, 404);
+  await employee('POST', route(projects[0].id), second, 403);
+  await owner('POST', route(projects[0].id), { roles: [{ role: 'unknown', model: 'codex-test' }] }, 400);
+  assert.deepEqual(await owner('GET', route(projects[0].id)), first);
+  assert.deepEqual(await owner('GET', route(projects[1].id)), second);
+});
+
 test('API errors use English by default and Turkish when requested', async () => {
   for (const [language, expected] of [[undefined, 'Sign in to continue.'], ['tr', 'Devam etmek için giriş yapın.']]) {
     const session = browserSession(language);

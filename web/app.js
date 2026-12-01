@@ -43,6 +43,7 @@ let toastTimer;
 let focusAfterDialog;
 let connectionError;
 let pendingSetup = null;
+let codexCliStatus;
 let profile;
 let arrivingAt;
 
@@ -349,7 +350,23 @@ function sharedBoardNavigation() {
   return `<div class="shared-board-navigation"><nav aria-label="${t.sharedTable}">
     ${[['tasks', t.myTasks], ['help', t.sharedHelp], ['performance', t.pages.performance], ['team', t.pages.team]].map(([id, label]) =>
       `<button type="button" class="btn secondary" data-board="${id}" ${page === id ? 'aria-current="page"' : ''}>${label}</button>`).join('')}
+  ${state.user.role === 'owner' ? button('project-roster', t.projectRoster, 'team', 'secondary') : ''}
   </nav><button type="button" class="icon-button" data-board="office" aria-label="${t.closeBoard}">${icon('close')}</button></div>`;
+}
+
+function projectRosterDialog(details) {
+  const roles = details.roles;
+  return `${dialogHeader(t.projectRoster)}<div class="modal-body form-stack">
+    <form class="form-stack" data-form="project-roster">
+      <label class="field"><span id="roster-project-label">${t.rosterProject}</span><select name="rosterProject" aria-labelledby="roster-project-label">${namedOptions(details.projects, project => project.name, details.projectId)}</select></label>
+      <p>${t.rosterCodex} · ${t.codexStatus[details.cliStatus]}</p>
+      <label class="field"><span>${t.rosterManager}</span><input name="manager" maxlength="100" value="${html(roles.find(item => item.role === 'manager')?.model)}"></label>
+      <label class="field"><span>${t.rosterDevelopers}</span><textarea name="developers">${html(roles.filter(item => item.role === 'developer').map(item => item.model).join('\n'))}</textarea></label>
+      <label class="field"><span>${t.rosterTester}</span><input name="tester" maxlength="100" value="${html(roles.find(item => item.role === 'tester')?.model)}"></label>
+      ${formMessage()}${submit(t.saveReviewer, 'primary', details.cliStatus === 'ready' ? '' : 'disabled')}
+    </form>
+    <form class="form-stack" data-form="roster-project-create">${field('name', t.rosterNewProject, 'text', 'maxlength="100"')}
+      ${formMessage()}${submit(t.rosterCreateProject, 'secondary')}</form></div>`;
 }
 
 function dialogHeader(title, subtitle = '') {
@@ -368,10 +385,13 @@ function setupGuide(status) {
           <input name="organization" maxlength="39" spellcheck="false" autocapitalize="none" aria-describedby="github-org-help">
         </label><small id="github-org-help">${t.setupOrgHint}</small>
         <p class="form-message" role="alert" hidden></p>${submit(t.setupConnect)}</form>`;
+  const codex = status.connected && status.canConnect ? `<form class="form-stack" data-form="codex-cli-status">
+    <p role="status">${t.codexStatus[codexCliStatus] ?? t.codexStatus.initial}</p>
+    ${formMessage()}${submit(t.checkCodexCli, 'secondary')}</form>` : '';
   return `${dialogHeader(t.companySetup, pendingSetup ? t.setupIntro : '')}
     <div class="modal-body setup-guide"><section><h3>${t.requiredGitHub}</h3>${connection}</section>
     <section><h3>${t.setupOptional}</h3><small>${t.setupLater}</small>
-    <ul><li>${t.setupAgents}</li><li>${t.setupServices}</li></ul></section></div>`;
+    <ul><li>${t.setupAgents}</li><li>${t.setupServices}</li></ul>${codex}</section></div>`;
 }
 
 function profileDialog(edit) {
@@ -679,6 +699,7 @@ function renderDialog(details) {
     : details.kind === 'default-reviewer' ? defaultReviewerDialog(details.employeeId)
     : details.kind === 'weekly-appearance' ? appearanceDialog()
     : details.kind === 'company-setup' ? setupGuide(details.status)
+    : details.kind === 'project-roster' ? projectRosterDialog(details)
     : details.kind === 'profile' ? profileDialog(details.edit)
     : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}<div class="modal-body">${button('company-setup', t.companySetup, 'building', 'secondary')} ${button('logout', t.signOut, 'logout', 'secondary')}</div>`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
@@ -834,6 +855,7 @@ async function api(path, body) {
 }
 
 function showAuth(login = false) {
+  codexCliStatus = undefined;
   if (dialog.open) closeDialog();
   state = null;
   pendingSetup = null;
@@ -945,8 +967,8 @@ async function mutate(path, body, completed, form) {
   const previousMessage = detailMessage();
   if (previousMessage) previousMessage.hidden = true;
   try {
-    await api(path, body);
-    await completed();
+    const result = await api(path, body);
+    await completed(result);
   } catch (error) {
     if (state && error.status === 401) {
       showAuth(true);
@@ -1034,6 +1056,30 @@ function changeLanguage(control) {
 
 document.addEventListener('change', async event => {
   const control = event.target;
+  if (control.matches('select[name="rosterProject"]') && activeDialog?.kind === 'project-roster' && !working) {
+    const details = activeDialog;
+    const projectId = Number(control.value);
+    const form = control.form;
+    working = true;
+    control.disabled = true;
+    form.querySelector('button[type="submit"]').disabled = true;
+    try {
+      const roster = await api(`company/projects/${projectId}/roster`);
+      if (activeDialog === details) {
+        Object.assign(details, roster, { projectId });
+        renderDialog(details);
+        dialog.querySelector('select[name="rosterProject"]').focus();
+      }
+    } catch (error) {
+      control.value = String(details.projectId);
+      reportError(form, error);
+    } finally {
+      working = false;
+      control.disabled = false;
+      form.querySelector('button[type="submit"]').disabled = false;
+    }
+    return;
+  }
   if (control.matches('select[name="assigneeId"], select[name="employeeId"]')) {
     const employee = state?.members.find(member => String(member.id) === control.value);
     const reviewer = control.form.elements.namedItem('reviewerId');
@@ -1098,6 +1144,22 @@ document.addEventListener('click', async event => {
     } catch (error) {
       if (error.status === 401) showAuth(true);
       else notify(error.key, error.message);
+    }
+    return;
+  }
+  if (target.dataset.action === 'project-roster' && state?.user.role === 'owner') {
+    working = true;
+    try {
+      const projects = await api('company/projects');
+      const projectId = state.project.id;
+      const { roles } = await api(`company/projects/${projectId}/roster`);
+      const { status: cliStatus } = await api('company/codex-cli/status', {});
+      openDialog({ kind: 'project-roster', projects, projectId, roles, cliStatus }, target);
+    } catch (error) {
+      if (error.status === 401) showAuth(true);
+      else notify(error.key, error.message);
+    } finally {
+      working = false;
     }
     return;
   }
@@ -1196,7 +1258,7 @@ document.addEventListener('click', async event => {
   }
 });
 
-document.addEventListener('submit', event => {
+document.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.dataset.form) return;
   event.preventDefault();
@@ -1227,6 +1289,25 @@ document.addEventListener('submit', event => {
     }).finally(() => { working = false; connectButton.disabled = false; });
     return;
   }
+  if (kind === 'codex-cli-status' && activeDialog?.kind === 'company-setup') {
+    const details = activeDialog;
+    const control = form.querySelector('button[type="submit"]');
+    working = true;
+    control.disabled = true;
+    try {
+      codexCliStatus = (await api('company/codex-cli/status', {})).status;
+      if (activeDialog === details) {
+        form.querySelector('[role="status"]').textContent = t.codexStatus[codexCliStatus];
+      }
+    } catch (error) {
+      if (error.status === 401) showAuth(true);
+      else if (activeDialog === details) reportError(form, error);
+    } finally {
+      working = false;
+      control.disabled = false;
+    }
+    return;
+  }
   if (kind === 'register' || kind === 'login') {
     mutate(kind, data, async () => {
       // Credentials were accepted. A failed workspace read can be retried without recreating the account.
@@ -1241,6 +1322,25 @@ document.addEventListener('submit', event => {
     return;
   }
   if (!state || !activeDialog) return;
+  if (kind === 'project-roster' || kind === 'roster-project-create') {
+    const details = activeDialog;
+    if (details.kind !== 'project-roster') return;
+    if (kind === 'roster-project-create') {
+      mutate('company/projects', { name: data.name }, project => {
+        details.projects.push(project);
+        Object.assign(details, { roles: [], projectId: project.id });
+        renderDialog(details);
+      }, form);
+    } else if (details.cliStatus === 'ready') {
+      const roles = [['manager', data.manager], ...data.developers.split('\n').map(model => ['developer', model]), ['tester', data.tester]]
+        .filter(([, model]) => model.trim()).map(([role, model]) => ({ role, model: model.trim() }));
+      mutate(`company/projects/${details.projectId}/roster`, { roles }, () => {
+        details.roles = roles;
+        notify('rosterSaved');
+      }, form);
+    }
+    return;
+  }
   if (kind === 'default-reviewer') {
     mutate(`members/${Number(data.employeeId)}/default-reviewer`, { reviewerId: data.reviewerId ? Number(data.reviewerId) : null }, async () => {
       closeDialog();
