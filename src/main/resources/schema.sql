@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS ac_project_agent_role (
     FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id)
 );
 
+ALTER TABLE ac_project_agent_role ADD COLUMN IF NOT EXISTS agent_name varchar(100);
+
 CREATE TABLE IF NOT EXISTS ac_member (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     company_id bigint NOT NULL,

@@ -415,8 +415,10 @@ function projectRosterDialog(details) {
       <label class="field"><span id="roster-project-label">${t.rosterProject}</span><select name="rosterProject" aria-labelledby="roster-project-label">${namedOptions(details.projects, project => project.name, details.projectId)}</select></label>
       <p>${t.rosterCodex} · ${t.codexStatus[details.cliStatus]}</p>
       <label class="field"><span>${t.rosterManager}</span><input name="manager" maxlength="100" value="${html(roles.find(item => item.role === 'manager')?.model)}"></label>
-      <label class="field"><span>${t.rosterDevelopers}</span><textarea name="developers">${html(roles.filter(item => item.role === 'developer').map(item => item.model).join('\n'))}</textarea></label>
+      <label class="field"><span>${t.rosterDevelopers}</span><textarea name="developers">${html(roles.filter(item => item.role === 'developer' && !item.name).map(item => item.model).join('\n'))}</textarea></label>
       <label class="field"><span>${t.rosterTester}</span><input name="tester" maxlength="100" value="${html(roles.find(item => item.role === 'tester')?.model)}"></label>
+      ${roles.some(item => item.name) ? `<ul>${roles.filter(item => item.name).map(item =>
+        `<li>${html(item.name)} · ${html(item.model)}</li>`).join('')}</ul>` : ''}
       ${formMessage()}${submit(t.saveReviewer, 'primary', details.cliStatus === 'ready' ? '' : 'disabled')}
     </form>
     <form class="form-stack" data-form="roster-project-create">${field('name', t.rosterNewProject, 'text', 'maxlength="100"')}

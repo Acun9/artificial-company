@@ -24,7 +24,7 @@ class CompanyProjects {
     }
 
     record NewProject(String name) {}
-    record AgentRole(String role, String model) {}
+    record AgentRole(String role, String model, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String name) {}
     record Roster(List<AgentRole> roles) {}
 
     @GetMapping
@@ -48,9 +48,9 @@ class CompanyProjects {
         var scope = ownerScope(session);
         requireProject(scope, projectId, false);
         return new Roster(db.query("""
-                SELECT role, model FROM ac_project_agent_role
+                SELECT role, model, agent_name FROM ac_project_agent_role
                 WHERE company_id = ? AND project_id = ? ORDER BY role, position
-                """, (row, index) -> new AgentRole(row.getString("role"), row.getString("model")),
+                """, (row, index) -> new AgentRole(row.getString("role"), row.getString("model"), row.getString("agent_name")),
                 scope.company().id(), projectId));
     }
 
@@ -66,14 +66,14 @@ class CompanyProjects {
             throw ApiFailure.invalid("roster.roles");
         }
         var roles = input.roles().stream().map(item -> new AgentRole(item.role(),
-                OfficeFields.text(item.model(), "model", 100, true))).toList();
-        db.update("DELETE FROM ac_project_agent_role WHERE company_id = ? AND project_id = ?", scope.company().id(), projectId);
+                OfficeFields.text(item.model(), "model", 100, true), null)).toList();
+        db.update("DELETE FROM ac_project_agent_role WHERE company_id = ? AND project_id = ? AND agent_name IS NULL", scope.company().id(), projectId);
         for (int position = 0; position < roles.size(); position++) {
             var role = roles.get(position);
             db.update("INSERT INTO ac_project_agent_role (company_id, project_id, role, position, model) VALUES (?, ?, ?, ?, ?)",
                     scope.company().id(), projectId, role.role(), position, role.model());
         }
-        return new Roster(roles);
+        return roster(projectId, session);
     }
 
     private void requireProject(OfficeAccess.Scope scope, long projectId, boolean lock) {

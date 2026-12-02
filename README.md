@@ -49,7 +49,7 @@ For a local appeal trial, set `AC_TRIAL_APPEAL_REVIEWER` to a separate employee 
 
 ## Agents
 
-Sign in to the local Codex CLI, then open the shared worktable as the company owner. In **Project roster**, configure a manager and the other Codex models for the project. Open **Project agent jobs**, enter a text brief, and select **Send to manager**. The configured manager chooses the first worker from that project’s roster. Workers can delegate to a child job or hand work to a successor from the same roster. Open the job from the same panel to follow progress and read its text deliverable or failure.
+Sign in to the local Codex CLI, then open the shared worktable as the company owner. In **Project roster**, configure a manager and the other Codex models for the project. Open **Project agent jobs**, enter a text brief, and select **Send to manager**. The configured manager chooses the first worker from that project’s roster. Workers can delegate to a child job or hand work to a successor from the same roster. Open the job from the same panel to follow progress and read its text deliverable or failure. The manager can also add a named Codex developer to the current project through a brief. The new developer appears in **Project roster** and can receive work from that project.
 
 Jobs appear in the office when they are called. A robot enters through the left door, collects the file from its caller and uses a temporary station while working. After completion it carries the file to the recipient, which can be another agent. A roster entry alone does not occupy a station. When plugin metadata is available for a job, the office shows it with the robot or station.
 

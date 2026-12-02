@@ -125,6 +125,26 @@ class ProjectAgentJobsTest {
             assertEquals("Final approved answer", jobs.work(project, manager.id()).deliverable());
             assertEquals(new Participant("human", human.user().id()), jobs.work(project, manager.id()).job().recipient());
 
+            addRoster(db, siblingProject, new RosterRole("manager", 0), "different-manager");
+            var staffing = jobs.requestManagerBrief(human, "Add a developer named Ada");
+            var staffingReplies = new ArrayDeque<>(List.of(
+                    "{\"action\":\"create_agent\",\"name\":\"Ada\",\"model\":\"codex-developer\"}",
+                    "{\"action\":\"deliver\",\"answer\":\"Ada is on the roster\"}"));
+            new ProjectAgentExecution(jobs, (workspace, request) ->
+                    new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                            staffingReplies.remove(), false, "", false), workspaces).run(project, staffing.id());
+            assertEquals("Ada is on the roster", jobs.work(project, staffing.id()).deliverable());
+            assertEquals(List.of("Ada"), db.queryForList(
+                    "SELECT agent_name FROM ac_project_agent_role WHERE project_id = ? AND agent_name IS NOT NULL",
+                    String.class, project.projectId()));
+            var foreignStaffing = jobs.requestManagerBrief(human, "Attempt creation in a different project");
+            new ProjectAgentExecution(jobs, (workspace, request) ->
+                    new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                            "{\"action\":\"create_agent\",\"name\":\"Aside\",\"model\":\"codex-developer\",\"projectId\":"
+                                    + siblingProject.projectId() + "}", false, "", false), workspaces)
+                    .run(project, foreignStaffing.id());
+            assertEquals("invalid_response", jobs.work(project, foreignStaffing.id()).failure());
+            assertEquals(List.of(new RosterRole("manager", 0)), jobs.roster(siblingProject));
             var rejected = jobs.requestManagerBrief(human, "Invalid target test");
             var invalid = new ProjectAgentExecution(jobs, (workspace, request) ->
                     new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,

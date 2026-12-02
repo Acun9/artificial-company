@@ -90,6 +90,13 @@ class ProjectAgentJobs {
         return job;
     }
 
+    List<String> agentNames(Project project, RosterRole slot) {
+        return db.queryForList("""
+                SELECT agent_name FROM ac_project_agent_role
+                WHERE company_id = ? AND project_id = ? AND role = ? AND position = ? AND agent_name IS NOT NULL
+                """, String.class, project.companyId(), project.projectId(), slot.role(), slot.position());
+    }
+
     List<RosterRole> roster(Project project) {
         return db.query("""
                 SELECT role, position FROM ac_project_agent_role
@@ -104,6 +111,26 @@ class ProjectAgentJobs {
         if (manager == null || !"manager".equals(manager.role())) throw missing();
         rosterModel(project, manager);
         return insert(project, new Origin(null, manager.position()), null, null, target, input, display);
+    }
+
+    @Transactional
+    public void createDeveloper(Project project, long managerJobId, String name, String model) {
+        name = OfficeFields.text(name, "name", 100, true);
+        if (model == null || !model.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")) {
+            throw ApiFailure.invalid("roster.roles");
+        }
+        lock(project);
+        var manager = requireStatus(project, managerJobId, "running").work();
+        var slot = new RosterRole(manager.job().rosterRole(), manager.job().rosterPosition());
+        if (!"manager".equals(slot.role()) || !manager.model().equals(rosterModel(project, slot))) throw missing();
+        int created = db.update("""
+                INSERT INTO ac_project_agent_role (company_id, project_id, role, position, model, agent_name)
+                SELECT ?, ?, 'developer', GREATEST(COALESCE(MAX(position), 0) + 1, 1000000), ?, ?
+                FROM ac_project_agent_role WHERE company_id = ? AND project_id = ?
+                HAVING COUNT(*) FILTER (WHERE agent_name IS NOT NULL) < 50
+                   AND COUNT(*) FILTER (WHERE LOWER(agent_name) = LOWER(?)) = 0
+                """, project.companyId(), project.projectId(), model, name, project.companyId(), project.projectId(), name);
+        if (created != 1) throw ApiFailure.invalid("roster.roles");
     }
 
     @Transactional
