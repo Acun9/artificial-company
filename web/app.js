@@ -42,7 +42,6 @@ let working = false;
 let toastTimer;
 let focusAfterDialog;
 let connectionError;
-let pendingSetup = null;
 let codexCliStatus;
 let profile;
 let arrivingAt;
@@ -440,11 +439,11 @@ function setupGuide(status) {
           <input name="organization" maxlength="39" spellcheck="false" autocapitalize="none" aria-describedby="github-org-help">
         </label><small id="github-org-help">${t.setupOrgHint}</small>
         <p class="form-message" role="alert" hidden></p>${submit(t.setupConnect)}</form>`;
-  const codex = status.connected && status.canConnect ? `<form class="form-stack" data-form="codex-cli-status">
+  const codex = status.canConnect ? `<form class="form-stack" data-form="codex-cli-status">
     <p role="status">${t.codexStatus[codexCliStatus] ?? t.codexStatus.initial}</p>
     ${formMessage()}${submit(t.checkCodexCli, 'secondary')}</form>` : '';
-  return `${dialogHeader(t.companySetup, pendingSetup ? t.setupIntro : '')}
-    <div class="modal-body setup-guide"><section><h3>${t.requiredGitHub}</h3>${connection}</section>
+  return `${dialogHeader(t.companySetup)}
+    <div class="modal-body setup-guide"><section><h3>${t.setupGitHub}</h3>${connection}</section>
     <section><h3>${t.setupOptional}</h3><small>${t.setupLater}</small>
     <ul><li>${t.setupAgents}</li><li>${t.setupServices}</li></ul>${codex}</section></div>`;
 }
@@ -472,7 +471,7 @@ function profileDialog(edit) {
     if (name) countries.push({ code, name });
   }
   countries.sort((a, b) => a.name.localeCompare(b.name, language));
-  return `${dialogHeader(card ? copy.edit : copy.welcome(state.user.name))}
+  return `${dialogHeader(card ? copy.edit : copy.welcome(state.user.name), profile?.required ? t.setupIntro : '')}
     <form class="modal-body form-stack" data-form="profile">
     <div class="form-grid two">
     ${input('firstName', 'maxlength="49" autocomplete="given-name"')}
@@ -934,7 +933,6 @@ function showAuth(login = false) {
   codexCliStatus = undefined;
   if (dialog.open) closeDialog();
   state = null;
-  pendingSetup = null;
   profile = undefined;
   arrivingAt = undefined;
   page = 'office';
@@ -955,32 +953,7 @@ async function sync() {
   const ticket = ++requestNumber;
   const requestLanguage = language;
   try {
-    let next;
-    try {
-      next = await api('state');
-    } catch (error) {
-      if (error.status !== 428) throw error;
-      const status = await api('company/github');
-      if (ticket !== requestNumber) return false;
-      if (!pendingSetup) {
-        closeDialog();
-        state = null;
-        page = 'office';
-        boardOpen = false;
-        pendingFilePickups.clear();
-        officeFileTrips.clear();
-        pendingSetup = status;
-        renderEmptyOffice();
-        openDialog({ kind: 'company-setup', status }, root.querySelector('[data-action="company-setup"]'));
-      } else {
-        pendingSetup = status;
-        if (activeDialog?.kind === 'company-setup' && JSON.stringify(activeDialog.status) !== JSON.stringify(status)) {
-          activeDialog.status = status;
-          renderDialog(activeDialog);
-        }
-      }
-      return true;
-    }
+    let next = await api('state');
     if (!state && ticket === requestNumber && next.workFiles?.some(files => files.memberId === next.user.id && files.pending)) {
       const { restored } = await api('office/desk-files/restore', {});
       if (restored) next = await api('state');
@@ -991,8 +964,6 @@ async function sync() {
         if (ticket !== requestNumber) return false;
         profile = currentProfile;
       }
-      if (pendingSetup) closeDialog();
-      pendingSetup = null;
       if (profile.required) {
         if (!state) {
           state = next;
@@ -1012,10 +983,10 @@ async function sync() {
     if (ticket !== requestNumber) return false;
     if (language !== requestLanguage) return sync();
     if (error.status === 401) {
-      const expired = Boolean(state || pendingSetup);
+      const expired = Boolean(state);
       if (expired || !root.querySelector('.auth-shell')) showAuth(expired);
       if (expired) notify('sessionExpired');
-    } else if (state || pendingSetup || root.querySelector('.auth-shell')) {
+    } else if (state || root.querySelector('.auth-shell')) {
       notify(error.key, error.message);
     } else {
       renderConnectionError(error);
@@ -1092,7 +1063,7 @@ function changeLanguage(control) {
   const scroll = dialog.scrollTop;
   selectLanguage(control.value);
   document.documentElement.lang = language;
-  if (pendingSetup || profile?.required) renderEmptyOffice();
+  if (profile?.required) renderEmptyOffice();
   else if (state) renderWorkspace(true);
   else if (root.querySelector('.connection-error')) {
     renderConnectionError(connectionError.key ? connectionError : { key: 'serverError' });
@@ -1219,7 +1190,7 @@ document.addEventListener('click', async event => {
   if (target.dataset.action === 'company-setup') {
     const workspace = state?.company.id;
     try {
-      const status = pendingSetup || await api('company/github');
+      const status = await api('company/github');
       if (state?.company.id !== workspace || !target.isConnected) return;
       if (dialog.open) closeDialog();
       openDialog({ kind: 'company-setup', status }, target);
@@ -1272,11 +1243,6 @@ document.addEventListener('click', async event => {
       if (error.status === 401) showAuth(true);
       else notify(error.key, error.message);
     }
-    return;
-  }
-  if (pendingSetup && target.dataset.action === 'close') { closeDialog(); return; }
-  if (pendingSetup && target.dataset.action === 'logout') {
-    mutate('logout', {}, () => { showAuth(true); notify('signedOut'); });
     return;
   }
   if (!state) return;
@@ -1561,7 +1527,7 @@ dialog.addEventListener('cancel', event => {
 });
 
 function refreshIfVisible() {
-  if ((state || pendingSetup) && !working && document.visibilityState === 'visible') sync();
+  if (state && !working && document.visibilityState === 'visible') sync();
 }
 
 window.addEventListener('focus', refreshIfVisible);

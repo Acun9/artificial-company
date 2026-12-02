@@ -3,7 +3,7 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
 
-test('company setup opens over an empty office, reopens and starts organization authorization', async t => {
+test('optional GitHub setup is available from the empty office and can be retried after cancellation', async t => {
   const server = await preview({ root: 'web', preview: { host: '127.0.0.1', port: 0 } });
   t.after(() => server.close());
   const browser = await chromium.launch(process.env.CHROME_PATH
@@ -11,9 +11,15 @@ test('company setup opens over an empty office, reopens and starts organization 
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
-  await page.route('**/api/state', route => route.fulfill({ status: 428, json: { code: 'github.required' } }));
+  const user = { id: 1, name: 'Ada Test', role: 'owner' };
+  await page.route('**/api/state', route => route.fulfill({ json: {
+    user, company: { id: 1, name: 'Studio' }, project: { id: 1, name: 'Office' },
+    members: [user], tasks: [], weeklyRoles: [], weeklyAppearance: { preset: 'classic' }
+  }}));
+  await page.route('**/api/profile', route => route.fulfill({ json: { required: true } }));
+  let linked = false;
   await page.route('**/api/company/github', route => route.fulfill({
-    json: { configured: true, connected: false, canConnect: true, login: null }
+    json: { configured: true, connected: linked, canConnect: true, login: linked ? 'sample-team' : null }
   }));
   let request;
   await page.route('**/api/company/github/start', route => {
@@ -23,20 +29,36 @@ test('company setup opens over an empty office, reopens and starts organization 
   await page.route('https://github.com/**', route => route.fulfill({ body: 'Test authorization page' }));
   await page.goto(server.resolvedUrls.local[0]);
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('heading', { name: 'Company setup' }).waitFor();
+  await dialog.getByRole('button', { name: 'Save profile' }).waitFor();
   assert.equal(await page.locator('.office-panel [data-desk], .office-panel [data-page="agents"]').count(), 0);
   await dialog.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Settings' }).click();
+  await dialog.getByRole('heading', { name: 'GitHub (optional)' }).waitFor();
   await dialog.getByLabel('GitHub organization (optional)').fill('sample-team');
   await dialog.getByRole('button', { name: 'Connect GitHub' }).click();
   await page.waitForURL('https://github.com/**');
   assert.deepEqual(request, { organization: 'sample-team' });
+  await page.goto(new URL('?github=error', server.resolvedUrls.local[0]).href);
+  await dialog.getByRole('button', { name: 'Save profile' }).waitFor();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await dialog.getByRole('button', { name: 'Connect GitHub' }).waitFor();
+  await dialog.getByRole('button', { name: 'Connect GitHub' }).click();
+  await page.waitForURL('https://github.com/**');
+  assert.deepEqual(request, {});
+  linked = true;
+  await page.goto(new URL('?github=connected', server.resolvedUrls.local[0]).href);
+  await dialog.getByRole('button', { name: 'Save profile' }).waitFor();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await dialog.getByText('sample-team', { exact: true }).waitFor();
 });
 
-test('after GitHub setup an owner creates, views and reopens a saved profile', async t => {
+test('without GitHub an owner saves a profile, checks Codex and configures a project roster', async t => {
   const server = await preview({ root: 'web', preview: { host: '127.0.0.1', port: 0 } });
   t.after(() => server.close());
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
   t.after(() => browser.close());
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   page.setDefaultTimeout(5000);
@@ -69,7 +91,7 @@ test('after GitHub setup an owner creates, views and reopens a saved profile', a
   await page.locator('[data-desk-kind="owner"]').click();
   await modal.getByText('Senior Software Developer', { exact: false }).waitFor();
   await page.route('**/api/company/github', route => route.fulfill({ json: {
-    configured: true, connected: true, canConnect: true, login: 'studio'
+    configured: false, connected: false, canConnect: true, login: null
   }}));
   const statuses = ['not-ready', 'ready'];
   await page.route('**/api/company/codex-cli/status', route => {

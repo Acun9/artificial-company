@@ -6,19 +6,27 @@ const base = process.env.AC_TEST_URL || 'http://127.0.0.1:18081';
 const unique = randomBytes(6).toString('hex');
 const password = randomBytes(18).toString('hex');
 
-test('email sign-in normalizes addresses and shares the unique legacy identifier namespace', async () => {
+test('email owners can set up without GitHub and share the legacy identifier namespace', async () => {
   const owner = browserSession(), returning = browserSession(), duplicate = browserSession();
   const email = 'OWNER+' + unique + '@example.org';
   const company = { company: 'Email office', project: 'Office', name: 'Ada', password };
   await owner('POST', '/register', { ...company, email: ' ' + email + ' ' });
-  assert.equal((await owner('GET', '/state', undefined, 428)).code, 'github.required');
+  assert.equal((await owner('GET', '/state')).company.name, company.company);
+  assert.equal((await owner('GET', '/profile')).required, true);
   await returning('POST', '/login', { email: email.toLowerCase(), password });
   const connection = await returning('GET', '/company/github');
   assert.equal(connection.connected, false);
   assert.equal(connection.canConnect, true);
-  assert.equal((await returning('GET', '/state', undefined, 428)).code, 'github.required');
-  await returning('POST', '/members', { name: 'Dev', email: 'dev@example.org', password }, 428);
   await returning('POST', '/company/github/finish', { state: 'invalid', code: 'invalid' }, 400);
+  assert.equal((await returning('GET', '/state')).company.name, company.company);
+  await returning('POST', '/profile', {
+    firstName: 'Ada', lastName: 'Test', title: 'Engineer', gender: 'Woman',
+    age: 30, nationality: 'TR', country: 'Türkiye', city: 'Istanbul', communication: 'English',
+    hairStyle: 'short', hair: '#48413d', skin: '#d7a07c', shirt: '#b16644',
+    bottomStyle: 'pants', bottom: '#484d48', shoes: '#5e4b3e'
+  });
+  assert.equal((await owner('GET', '/profile')).required, false);
+  assert.equal((await owner('GET', '/state')).user.name, 'Ada Test');
   await duplicate('POST', '/register', { ...company, email: email.toLowerCase() }, 409);
   await duplicate('POST', '/register', { ...company, username: email }, 409);
   await duplicate('POST', '/register', { ...company, email: 'invalid' }, 400);
