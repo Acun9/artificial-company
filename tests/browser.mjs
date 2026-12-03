@@ -58,6 +58,10 @@ test('the project worktable sends a brief to the manager and reviews a selected 
     json:{ instruction:'Check whether the current file appends the final group.', expectedDelivery:'finding_verification',
       deliverable:delegatedJobs[0]?.status === 'delivered' ? 'The current file appends the final group.' : null },
   }));
+  await page.route('**/api/company/projects/8/jobs/14/detail', route => route.fulfill({
+    json:{ instruction:'Verify the final group independently.', expectedDelivery:'finding_verification',
+      deliverable:delegatedJobs[1]?.status === 'delivered' ? 'The current file appends the final group.' : null },
+  }));
   await page.route('**/api/company/projects/8/jobs/repositories', route => route.fulfill({
     json:{ repositories:[{ id:34, fullName:'sample/office' }, { id:35, fullName:'sample/tools' }] },
   }));
@@ -102,11 +106,19 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   await activity.getByRole('button', { name:'Task details' }).click();
   await activity.getByText('Check whether the current file appends the final group.', { exact:true }).waitFor();
   await activity.getByText('Verification report with a conclusion and evidence from the file.', { exact:true }).waitFor();
-  delegatedJobs[0] = { ...delegatedJobs[0], status:'delivered', finishedAt:new Date().toISOString() };
+  delegatedJobs[0] = { ...delegatedJobs[0], status:'handed_off', nextJobId:14, finishedAt:new Date().toISOString() };
+  delegatedJobs.push({ id:14, name:'Tester <b>model</b>', rosterRole:'tester', status:'running', previousJobId:10,
+    caller:{ kind:'agent', id:10 }, sourceFile:'src/grouping.js', createdAt:new Date().toISOString() });
+  await activity.getByText('Handed off', { exact:true }).waitFor({ timeout:10000 });
+  await activity.getByText('Check whether the current file appends the final group.', { exact:true }).waitFor();
+  await activity.getByRole('button', { name:'Open task: Tester <b>model</b>' }).click();
+  await activity.getByRole('heading', { name:'Tester <b>model</b>' }).waitFor();
+  await activity.getByText('Verify the final group independently.', { exact:true }).waitFor();
+  delegatedJobs[1] = { ...delegatedJobs[1], status:'delivered', finishedAt:new Date().toISOString() };
   await activity.getByText('Delivered', { exact:true }).waitFor({ timeout:10000 });
   await activity.getByRole('button', { name:'Open delivery' }).click();
   await activity.getByText('The current file appends the final group.', { exact:true }).waitFor();
-  await activity.getByText('Check whether the current file appends the final group.', { exact:true }).waitFor();
+  await activity.getByText('Verify the final group independently.', { exact:true }).waitFor();
   await activity.getByRole('button', { name:'Close', exact:true }).click();
   await page.getByRole('button', { name:'Shared worktable', exact:true }).click();
   await page.getByRole('button', { name:'Project agent jobs' }).click();

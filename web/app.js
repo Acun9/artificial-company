@@ -771,6 +771,15 @@ function renderDetail(task, versionChanged) {
   dialog.scrollTop = scroll;
 }
 
+function agentJobSuccessor(job) {
+  return job.status === 'handed_off' && state.agentJobs?.find(item => item.id === job.nextJobId);
+}
+
+function agentJobHandoff(job) {
+  const successor = agentJobSuccessor(job);
+  return successor ? button('open-agent-job-successor', `${t.agentJobOpenTask}: ${html(successor.name)}`, 'file', 'secondary') : '';
+}
+
 function agentJobActivity({ job, detail, deliveryOpen }) {
   const caller = job.caller;
   const assignedBy = caller?.kind === 'agent' ? state.agentJobs?.find(item => item.id === caller.id)?.name
@@ -785,6 +794,7 @@ function agentJobActivity({ job, detail, deliveryOpen }) {
       <dt>${html(t.agentJobInstruction)}</dt><dd class="task-description">${html(detail.instruction)}</dd>
       <dt>${html(t.agentJobExpectedDelivery)}</dt><dd>${html(t.agentJobDeliveries[detail.expectedDelivery])}</dd>
     </dl>
+    <div data-agent-task-handoff>${agentJobHandoff(job)}</div>
     <div data-agent-task-delivery ${job.status === 'delivered' ? '' : 'hidden'}>
       ${deliveryOpen ? `<h3>${html(t.jobResult)}</h3><p class="task-description">${html(detail.deliverable)}</p>`
         : button('open-agent-job-delivery', t.agentJobOpenDelivery, 'file', 'secondary')}
@@ -929,11 +939,19 @@ function applyState(next) {
     const current = sameWorkspace && next.agentJobs?.find(job => job.id === activeDialog.job.id);
     if (!current) closeDialog();
     else {
+      const previousHandoff = dialog.querySelector('[data-agent-task-handoff]');
       activeDialog.job = current;
       const status = dialog.querySelector('[data-agent-task-status]');
       const delivery = dialog.querySelector('[data-agent-task-delivery]');
       if (status) status.textContent = t.jobStatuses[current.status] ?? '';
       if (delivery) delivery.hidden = current.status !== 'delivered';
+      if (previousHandoff) {
+        const markup = agentJobHandoff(current);
+        if (previousHandoff.dataset.markup !== markup) {
+          previousHandoff.innerHTML = markup;
+          previousHandoff.dataset.markup = markup;
+        }
+      }
     }
   } else if (activeDialog?.kind === 'project-jobs') {
     if (!sameWorkspace) closeDialog();
@@ -1249,15 +1267,19 @@ document.addEventListener('click', async event => {
     if (job) openDialog({ kind:'agent-job-activity', job }, target);
     return;
   }
-  if (['open-agent-job-detail', 'open-agent-job-delivery'].includes(target.dataset.action)
+  if (['open-agent-job-detail', 'open-agent-job-delivery', 'open-agent-job-successor'].includes(target.dataset.action)
       && activeDialog?.kind === 'agent-job-activity') {
     const details = activeDialog;
     const openDelivery = target.dataset.action === 'open-agent-job-delivery';
+    const selected = target.dataset.action === 'open-agent-job-successor' ? agentJobSuccessor(details.job) : details.job;
+    if (!selected) return;
+    const previousId = details.job.id;
     const projectId = state.project.id;
     target.disabled = true;
     try {
-      const detail = await api(`company/projects/${projectId}/jobs/${details.job.id}/detail`);
-      if (activeDialog === details && state?.project.id === projectId) {
+      const detail = await api(`company/projects/${projectId}/jobs/${selected.id}/detail`);
+      if (activeDialog === details && details.job.id === previousId && state?.project.id === projectId) {
+        details.job = state.agentJobs.find(job => job.id === selected.id) ?? selected;
         details.detail = detail;
         details.deliveryOpen = openDelivery && detail.deliverable != null;
         renderDialog(details);
