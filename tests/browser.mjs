@@ -67,7 +67,8 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   await page.route('**/api/company/projects/8/jobs/11', route => route.fulfill({ json:result }));
   await page.route('**/api/company/projects/8/jobs/11/follow-up', async route => {
     assert.deepEqual(route.request().postDataJSON(), { findingIndex:1 });
-    result = { job:{ ...result.job, id:12 }, deliverable:'Follow-up received by the manager.' };
+    result = { job:{ ...result.job, id:13, rosterRole:'tester' }, deliverable:
+      'File: src/grouping.js\nFinding: The last group is omitted.\nResult: Not confirmed\nObservation: The current file appends the final group.' };
     await route.fulfill({ status:202, json:{ id:12 } });
   });
   await page.route('**/api/company/projects/8/jobs/12', route => route.fulfill({ json:result }));
@@ -106,7 +107,8 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   assert.equal(await jobs.locator('[data-job-output] img').count(), 0);
   await jobs.getByText('src/grouping.js', { exact:true }).locator('..')
     .getByRole('button', { name:'Create follow-up' }).click();
-  await jobs.getByText('Follow-up received by the manager.', { exact:true }).waitFor();
+  await jobs.locator('[data-job-output]').getByText(/Result: Not confirmed/).waitFor();
+  assert.match(await jobs.locator('[data-job-output]').textContent(), /The current file appends the final group/);
 });
 
 test('a new owner resumes company setup after signing in again', async t => {

@@ -44,6 +44,7 @@ class ProjectAgentJobs {
                String status, Instant createdAt, Instant startedAt, Instant completedAt, Instant finishedAt,
                Participant recipient) {}
     record Work(Job job, String model, String input, String deliverable, String failure, boolean repositoryReview) {}
+    record ReviewFinding(long repositoryId, RosterRole reviewer, RepositoryReviewReport.Finding finding) {}
     private record Lease(Project project, long id) {}
     private record Origin(Long humanId, Integer managerPosition) {
         Participant participant() {
@@ -88,6 +89,15 @@ class ProjectAgentJobs {
 
     @Transactional
     public Job requestReviewFollowUp(Scope scope, long reviewId, Integer findingIndex) {
+        var finding = reviewFinding(scope, reviewId, findingIndex).finding();
+        return requestManager(scope, """
+                Follow up on the selected finding from repository review job #%d.
+                File: %s
+                Finding: %s
+                """.formatted(reviewId, finding.file(), finding.summary()), false);
+    }
+
+    ReviewFinding reviewFinding(Scope scope, long reviewId, Integer findingIndex) {
         scope.requireOwner();
         var source = work(Project.of(scope), reviewId);
         var report = source.repositoryReview() && "delivered".equals(source.job().status())
@@ -95,12 +105,10 @@ class ProjectAgentJobs {
         if (report == null || findingIndex == null || findingIndex < 0 || findingIndex >= report.findings().size()) {
             throw ApiFailure.invalid("repositoryReview.findingMissing");
         }
-        var finding = report.findings().get(findingIndex);
-        return requestManager(scope, """
-                Follow up on the selected finding from repository review job #%d.
-                File: %s
-                Finding: %s
-                """.formatted(reviewId, finding.file(), finding.summary()), false);
+        // Repository review jobs have always stored this server-generated input.
+        long repositoryId = Long.parseLong(source.input().substring("Repository review #".length()));
+        return new ReviewFinding(repositoryId, new RosterRole(source.job().rosterRole(), source.job().rosterPosition()),
+                report.findings().get(findingIndex));
     }
 
     private Job requestManager(Scope scope, String brief, boolean review) {

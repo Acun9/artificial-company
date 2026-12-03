@@ -73,6 +73,14 @@ class GitHubReviewSource {
     }
 
     Map<String, String> snapshot(long companyId, long repositoryId) {
+        return snapshot(companyId, repositoryId, null);
+    }
+
+    String currentFile(long companyId, long repositoryId, String path) {
+        return snapshot(companyId, repositoryId, path).get(path);
+    }
+
+    private Map<String, String> snapshot(long companyId, long repositoryId, String selectedPath) {
         var installation = installation(companyId);
         var selected = list(installation).stream().filter(repo -> repo.repository().id() == repositoryId)
                 .findFirst().orElseThrow(GitHubReviewSource::missing);
@@ -88,7 +96,7 @@ class GitHubReviewSource {
         for (var file : tree.path("tree")) {
             if (!"blob".equals(file.path("type").asText()) || !List.of("100644", "100755").contains(file.path("mode").asText())) continue;
             String path = file.path("path").asText();
-            if (!reviewable(path)) continue;
+            if ((selectedPath != null && !selectedPath.equals(path)) || !reviewable(path)) continue;
             if (++candidates > MAX_FILES || file.path("size").asLong(-1) < 0
                     || file.path("size").asLong() + path.length() > remaining) throw tooLarge();
             var blob = get("/repos/{owner}/{repo}/git/blobs/{sha}", token, name[0], name[1], sha(file.path("sha")));

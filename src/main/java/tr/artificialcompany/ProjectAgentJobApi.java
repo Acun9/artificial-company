@@ -91,9 +91,11 @@ class ProjectAgentJobApi {
                                      @RequestBody FollowUpRequest input, HttpSession session) {
         var scope = ownerProject(projectId, session);
         requireCapacity();
+        var finding = jobs.reviewFinding(scope, id, input.findingIndex());
         var job = jobs.requestReviewFollowUp(scope, id, input.findingIndex());
         var project = Project.of(scope);
-        return enqueue(new Run(project, job.id()), () -> execution.run(project, job.id()));
+        return enqueue(new Run(project, job.id()), () -> execution.runVerification(project, job.id(), finding,
+                () -> reviewSource.currentFile(scope.company().id(), finding.repositoryId(), finding.finding().file())));
     }
 
     private void requireCapacity() {

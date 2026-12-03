@@ -177,6 +177,26 @@ class ProjectAgentJobsTest {
             assertTrue(jobs.work(project, followUp.id()).input().contains("src/format.py"));
             assertTrue(jobs.work(project, followUp.id()).input().contains("Uppercase function returns lowercase."));
             assertFalse(jobs.work(project, followUp.id()).input().contains("calculator.js"));
+            var selected = jobs.reviewFinding(human, completedReview.id(), 1);
+            assertEquals(123L, selected.repositoryId());
+            var verification = new ProjectAgentExecution(jobs, (workspace, request) -> {
+                String answer;
+                if (request.prompt().startsWith("Assign")) {
+                    assertTrue(request.prompt().contains("src/format.py"));
+                    answer = "{\"target\":\"tester:1\"}";
+                } else {
+                    assertTrue(request.prompt().contains("return text.upper()"));
+                    answer = "{\"confirmed\":false,\"observation\":\"The file now calls upper().\"}";
+                }
+                return new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                        answer, false, "", false);
+            }, workspaces);
+            verification.runVerification(project, followUp.id(), selected, () -> "return text.upper()");
+            var verified = jobs.work(project, jobs.work(project, followUp.id()).job().nextJobId());
+            assertEquals("tester", verified.job().rosterRole());
+            assertEquals("delivered", verified.job().status());
+            assertTrue(verified.deliverable().contains("Not confirmed"));
+            assertTrue(verified.deliverable().contains("The file now calls upper()."));
             assertThrows(ApiFailure.class, () -> jobs.requestReviewFollowUp(human, completedReview.id(), 2));
             assertThrows(ApiFailure.class, () -> jobs.requestReviewFollowUp(human, review.id(), 0));
             var rejected = jobs.requestManagerBrief(human, "Invalid target test");
