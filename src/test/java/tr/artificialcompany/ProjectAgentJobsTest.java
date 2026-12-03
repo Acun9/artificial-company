@@ -207,6 +207,14 @@ class ProjectAgentJobsTest {
             assertEquals("delivered", verified.job().status());
             assertTrue(verified.deliverable().contains("Not confirmed"));
             assertTrue(verified.deliverable().contains("upper()"));
+            var malformedFollowUp = jobs.requestReviewFollowUp(human, completedReview.id(), 1);
+            var malformedAssignment = new ProjectAgentExecution(jobs, (workspace, request) ->
+                    new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                            "I will assign the tester.", false, "", false), workspaces);
+            malformedAssignment.runVerification(project, malformedFollowUp.id(), selected, () -> "return text.upper()");
+            var failedVerification = jobs.work(project, malformedFollowUp.id());
+            assertEquals("invalid_response", failedVerification.failure());
+            assertNull(failedVerification.job().nextJobId());
             assertThrows(ApiFailure.class, () -> jobs.requestReviewFollowUp(human, completedReview.id(), 2));
             assertThrows(ApiFailure.class, () -> jobs.requestReviewFollowUp(human, review.id(), 0));
             var rejected = jobs.requestManagerBrief(human, "Invalid target test");

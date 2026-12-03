@@ -105,9 +105,8 @@ final class ProjectAgentExecution {
                 fail(project, id, Thread.currentThread().isInterrupted() ? "interrupted" : failureFor(assignment));
                 return;
             }
-            var selection = JSON.readTree(assignment.finalAnswer());
-            var target = targets.get(selection.path("target").asString(""));
-            if (assignment.finalAnswerTruncated() || target == null) {
+            var target = verificationTarget(assignment, targets);
+            if (target == null) {
                 fail(project, id, "invalid_response");
                 return;
             }
@@ -142,6 +141,19 @@ final class ProjectAgentExecution {
             fail(project, id, "unavailable");
         } catch (RuntimeException unexpected) {
             jobs.interrupt(project, rootId);
+        }
+    }
+
+    private static RosterRole verificationTarget(LocalCodexJobRunner.Result result, Map<String, RosterRole> targets) {
+        if (result.finalAnswerTruncated() || result.finalAnswer() == null
+                || result.finalAnswer().length() > MAX_TEXT) return null;
+        try {
+            var selection = JSON.readTree(result.finalAnswer());
+            if (selection == null || !selection.isObject() || selection.size() != 1) return null;
+            var target = selection.path("target");
+            return target.isString() ? targets.get(target.asString()) : null;
+        } catch (RuntimeException malformed) {
+            return null;
         }
     }
 
