@@ -363,8 +363,13 @@ function projectJobOutput(result) {
 function renderProjectJobOutput(result) {
   if (!result?.report) return `<p class="task-description">${html(projectJobOutput(result))}</p>`;
   if (!result.report.findings.length) return `<p>${html(t.jobNoFindings)}</p>`;
-  return `<ul>${result.report.findings.map(finding => `<li><code>${html(finding.file)}</code>
-    <p class="task-description">${html(finding.summary)}</p></li>`).join('')}</ul>`;
+  return `<ul>${result.report.findings.map((finding, index) => `<li><code>${html(finding.file)}</code>
+    <p class="task-description">${html(finding.summary)}</p>
+    <form data-form="review-follow-up">
+      <input type="hidden" name="reviewId" value="${html(result.job.id)}">
+      <input type="hidden" name="findingIndex" value="${index}">
+      ${formMessage()}${submit(t.jobFollowUp)}
+    </form></li>`).join('')}</ul>`;
 }
 
 function projectJobsDialog(details) {
@@ -1439,12 +1444,16 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (!state || !activeDialog) return;
-  if (['project-brief', 'repository-review'].includes(kind)
+  if (['project-brief', 'repository-review', 'review-follow-up'].includes(kind)
       && activeDialog.kind === 'project-jobs' && state.user.role === 'owner') {
     const details = activeDialog;
     const review = kind === 'repository-review';
-    const path = `company/projects/${details.projectId}/jobs${review ? '/repository-review' : ''}`;
-    const body = review ? { repositoryId:Number(data.repositoryId) } : { brief:data.brief };
+    const followUp = kind === 'review-follow-up';
+    const jobsPath = `company/projects/${details.projectId}/jobs`;
+    const path = followUp ? `${jobsPath}/${data.reviewId}/follow-up`
+      : review ? `${jobsPath}/repository-review` : jobsPath;
+    const body = followUp ? { findingIndex:Number(data.findingIndex) }
+      : review ? { repositoryId:Number(data.repositoryId) } : { brief:data.brief };
     mutate(path, body, async result => {
       if (activeDialog === details) {
         form.reset();

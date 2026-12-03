@@ -32,6 +32,7 @@ class ProjectAgentJobApi {
 
     record Brief(String brief) {}
     record ReviewRequest(long repositoryId) {}
+    record FollowUpRequest(Integer findingIndex) {}
     record Repositories(List<GitHubReviewSource.Repository> repositories) {}
     record Queued(long id) {}
     record Result(Job job, String deliverable, String failure,
@@ -82,6 +83,17 @@ class ProjectAgentJobApi {
         var project = Project.of(scope);
         return enqueue(new Run(project, job.id()), () -> execution.runReview(project, job.id(),
                 () -> reviewSource.snapshot(scope.company().id(), input.repositoryId())));
+    }
+
+    @PostMapping("/{id}/follow-up")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    synchronized Queued queueFollowUp(@PathVariable long projectId, @PathVariable long id,
+                                     @RequestBody FollowUpRequest input, HttpSession session) {
+        var scope = ownerProject(projectId, session);
+        requireCapacity();
+        var job = jobs.requestReviewFollowUp(scope, id, input.findingIndex());
+        var project = Project.of(scope);
+        return enqueue(new Run(project, job.id()), () -> execution.run(project, job.id()));
     }
 
     private void requireCapacity() {

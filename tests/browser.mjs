@@ -65,6 +65,12 @@ test('the project worktable sends a brief to the manager and reviews a selected 
     await route.fulfill({ status:202, json:{ id:11 } });
   });
   await page.route('**/api/company/projects/8/jobs/11', route => route.fulfill({ json:result }));
+  await page.route('**/api/company/projects/8/jobs/11/follow-up', async route => {
+    assert.deepEqual(route.request().postDataJSON(), { findingIndex:1 });
+    result = { job:{ ...result.job, id:12 }, deliverable:'Follow-up received by the manager.' };
+    await route.fulfill({ status:202, json:{ id:12 } });
+  });
+  await page.route('**/api/company/projects/8/jobs/12', route => route.fulfill({ json:result }));
   await page.goto('/');
   await page.locator('.office-panel').waitFor();
   assert.equal(await page.locator('[data-desk-kind="agent"], [data-agent-job]').count(), 0);
@@ -98,7 +104,9 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   await jobs.getByText('src/grouping.js', { exact:true }).waitFor();
   await jobs.getByText('The last group is omitted. <img src=x>', { exact:true }).waitFor();
   assert.equal(await jobs.locator('[data-job-output] img').count(), 0);
-
+  await jobs.getByText('src/grouping.js', { exact:true }).locator('..')
+    .getByRole('button', { name:'Create follow-up' }).click();
+  await jobs.getByText('Follow-up received by the manager.', { exact:true }).waitFor();
 });
 
 test('a new owner resumes company setup after signing in again', async t => {

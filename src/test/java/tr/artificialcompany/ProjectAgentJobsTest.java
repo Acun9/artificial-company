@@ -172,6 +172,13 @@ class ProjectAgentJobsTest {
             var completedWork = jobs.work(project, completedReview.id());
             assertEquals("delivered", completedWork.job().status());
             assertEquals(RepositoryReviewReport.parse(findings), RepositoryReviewReport.parse(completedWork.deliverable()));
+            var followUp = jobs.requestReviewFollowUp(human, completedReview.id(), 1);
+            assertEquals("manager", followUp.rosterRole());
+            assertTrue(jobs.work(project, followUp.id()).input().contains("src/format.py"));
+            assertTrue(jobs.work(project, followUp.id()).input().contains("Uppercase function returns lowercase."));
+            assertFalse(jobs.work(project, followUp.id()).input().contains("calculator.js"));
+            assertThrows(ApiFailure.class, () -> jobs.requestReviewFollowUp(human, completedReview.id(), 2));
+            assertThrows(ApiFailure.class, () -> jobs.requestReviewFollowUp(human, review.id(), 0));
             var rejected = jobs.requestManagerBrief(human, "Invalid target test");
             var invalid = new ProjectAgentExecution(jobs, (workspace, request) ->
                     new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,

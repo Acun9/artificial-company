@@ -86,6 +86,23 @@ class ProjectAgentJobs {
         return requestManager(scope, "Repository review #" + repositoryId, true);
     }
 
+    @Transactional
+    public Job requestReviewFollowUp(Scope scope, long reviewId, Integer findingIndex) {
+        scope.requireOwner();
+        var source = work(Project.of(scope), reviewId);
+        var report = source.repositoryReview() && "delivered".equals(source.job().status())
+                ? RepositoryReviewReport.parse(source.deliverable()) : null;
+        if (report == null || findingIndex == null || findingIndex < 0 || findingIndex >= report.findings().size()) {
+            throw ApiFailure.invalid("repositoryReview.findingMissing");
+        }
+        var finding = report.findings().get(findingIndex);
+        return requestManager(scope, """
+                Follow up on the selected finding from repository review job #%d.
+                File: %s
+                Finding: %s
+                """.formatted(reviewId, finding.file(), finding.summary()), false);
+    }
+
     private Job requestManager(Scope scope, String brief, boolean review) {
         scope.requireOwner();
         requireContent(brief, 8_000);
