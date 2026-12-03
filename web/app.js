@@ -771,7 +771,7 @@ function renderDetail(task, versionChanged) {
   dialog.scrollTop = scroll;
 }
 
-function agentJobActivity({ job, detail }) {
+function agentJobActivity({ job, detail, deliveryOpen }) {
   const caller = job.caller;
   const assignedBy = caller?.kind === 'agent' ? state.agentJobs?.find(item => item.id === caller.id)?.name
     : caller?.kind === 'human' ? state.members.find(member => member.id === caller.id)?.name
@@ -781,10 +781,14 @@ function agentJobActivity({ job, detail }) {
       <dt>${html(t.agentJobSourceFile)}</dt><dd>${html(job.sourceFile || t.agentJobNoSourceFile)}</dd>
       <dt>${html(t.agentJobAssignedBy)}</dt><dd>${html(assignedBy || t.agentJobUnknownCaller)}</dd>
     </dl>
-    ${detail ? `<dl>
+    ${detail ? `<p data-agent-task-status aria-live="polite">${html(t.jobStatuses[job.status])}</p><dl>
       <dt>${html(t.agentJobInstruction)}</dt><dd class="task-description">${html(detail.instruction)}</dd>
       <dt>${html(t.agentJobExpectedDelivery)}</dt><dd>${html(t.agentJobDeliveries[detail.expectedDelivery])}</dd>
-    </dl>` : button('open-agent-job-detail', t.agentJobDetails, 'file', 'secondary')}
+    </dl>
+    <div data-agent-task-delivery ${job.status === 'delivered' ? '' : 'hidden'}>
+      ${deliveryOpen ? `<h3>${html(t.jobResult)}</h3><p class="task-description">${html(detail.deliverable)}</p>`
+        : button('open-agent-job-delivery', t.agentJobOpenDelivery, 'file', 'secondary')}
+    </div>` : button('open-agent-job-detail', t.agentJobDetails, 'file', 'secondary')}
     </div>`;
 }
 
@@ -921,6 +925,16 @@ function applyState(next) {
     if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
   } else if (activeDialog?.kind === 'office-layout') {
     dialog.querySelector('[data-manager-desks]').value = String(next.managerDeskCount);
+  } else if (activeDialog?.kind === 'agent-job-activity') {
+    const current = sameWorkspace && next.agentJobs?.find(job => job.id === activeDialog.job.id);
+    if (!current) closeDialog();
+    else {
+      activeDialog.job = current;
+      const status = dialog.querySelector('[data-agent-task-status]');
+      const delivery = dialog.querySelector('[data-agent-task-delivery]');
+      if (status) status.textContent = t.jobStatuses[current.status] ?? '';
+      if (delivery) delivery.hidden = current.status !== 'delivered';
+    }
   } else if (activeDialog?.kind === 'project-jobs') {
     if (!sameWorkspace) closeDialog();
     else {
@@ -1235,14 +1249,17 @@ document.addEventListener('click', async event => {
     if (job) openDialog({ kind:'agent-job-activity', job }, target);
     return;
   }
-  if (target.dataset.action === 'open-agent-job-detail' && activeDialog?.kind === 'agent-job-activity') {
+  if (['open-agent-job-detail', 'open-agent-job-delivery'].includes(target.dataset.action)
+      && activeDialog?.kind === 'agent-job-activity') {
     const details = activeDialog;
+    const openDelivery = target.dataset.action === 'open-agent-job-delivery';
     const projectId = state.project.id;
     target.disabled = true;
     try {
       const detail = await api(`company/projects/${projectId}/jobs/${details.job.id}/detail`);
       if (activeDialog === details && state?.project.id === projectId) {
         details.detail = detail;
+        details.deliveryOpen = openDelivery && detail.deliverable != null;
         renderDialog(details);
         dialog.querySelector('[data-action="close"]')?.focus();
       }

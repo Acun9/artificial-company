@@ -26,6 +26,7 @@ const messages = {
     agentJobAssignedBy: 'Assigned by',
     agentJobUnknownCaller: 'Unknown',
     agentJobDetails: 'Task details',
+    agentJobOpenDelivery: 'Open delivery',
     agentJobInstruction: 'Instructions',
     agentJobExpectedDelivery: 'Expected delivery',
     agentJobDeliveries: {
@@ -245,6 +246,7 @@ const messages = {
     agentJobAssignedBy: 'İşi veren',
     agentJobUnknownCaller: 'Bilinmiyor',
     agentJobDetails: 'Görev ayrıntısı',
+    agentJobOpenDelivery: 'Teslimi aç',
     agentJobInstruction: 'Talimat',
     agentJobExpectedDelivery: 'Beklenen teslim',
     agentJobDeliveries: {

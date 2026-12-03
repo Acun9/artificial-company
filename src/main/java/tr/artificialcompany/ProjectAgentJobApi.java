@@ -35,7 +35,7 @@ class ProjectAgentJobApi {
     record FollowUpRequest(Integer findingIndex) {}
     record Repositories(List<GitHubReviewSource.Repository> repositories) {}
     record Queued(long id) {}
-    record Detail(String instruction, String expectedDelivery) {}
+    record Detail(String instruction, String expectedDelivery, String deliverable) {}
     record Result(Job job, String deliverable, String failure,
                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                   RepositoryReviewReport report) {}
@@ -141,7 +141,8 @@ class ProjectAgentJobApi {
         var work = jobs.work(Project.of(projectScope(projectId, session)), id);
         String expectedDelivery = work.repositoryReview() ? "repository_review"
                 : work.job().sourceFile() != null ? "finding_verification" : "text";
-        return new Detail(work.input(), expectedDelivery);
+        String delivered = "delivered".equals(work.job().status()) ? work.deliverable() : null;
+        return new Detail(work.input(), expectedDelivery, delivered);
     }
 
     private Scope ownerProject(long projectId, HttpSession session) {
