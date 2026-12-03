@@ -10,14 +10,18 @@ import java.security.KeyPairGenerator;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 class GitHubReviewSourceTest {
-    @Test
-    void fetchesTwoFilesFromOneRepositoryWithAnInstallationTokenLimitedToThatRepository() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fetchesRequestedFilesFromTheCurrentDefaultBranchWithARepositoryScopedToken(boolean selectedFileOnly)
+            throws Exception {
         var db = new LinkedAccount();
         var builder = RestClient.builder().baseUrl("https://api.github.com");
         var server = MockRestServiceServer.bindTo(builder).build();
@@ -56,14 +60,21 @@ class GitHubReviewSourceTest {
                         {"tree":[{"path":"a.js","type":"blob","mode":"100644","size":3,"sha":"%s"},
                                  {"path":"src/b.py","type":"blob","mode":"100644","size":3,"sha":"%s"}]}
                         """.formatted(first, second)));
-        server.expect(requestTo(repo + "/git/blobs/" + first)).andRespond(json("""
-                {"encoding":"base64","content":"Zm9v"}
-                """));
+        if (!selectedFileOnly) {
+            server.expect(requestTo(repo + "/git/blobs/" + first)).andRespond(json("""
+                    {"encoding":"base64","content":"Zm9v"}
+                    """));
+        }
         server.expect(requestTo(repo + "/git/blobs/" + second)).andRespond(json("""
                 {"encoding":"base64","content":"YmFy"}
                 """));
 
-        assertEquals(Map.of("a.js", "foo", "src/b.py", "bar"), source(db, builder).snapshot(11L, 7L));
+        var source = source(db, builder);
+        if (selectedFileOnly) {
+            assertEquals("bar", source.currentFile(11L, 7L, "src/b.py"));
+        } else {
+            assertEquals(Map.of("a.js", "foo", "src/b.py", "bar"), source.snapshot(11L, 7L));
+        }
         server.verify();
     }
 
