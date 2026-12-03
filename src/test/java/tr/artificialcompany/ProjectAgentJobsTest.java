@@ -205,6 +205,8 @@ class ProjectAgentJobsTest {
             var verified = jobs.work(project, managerWork.job().nextJobId());
             assertNotEquals(selected.reviewer().role(), verified.job().rosterRole());
             assertEquals("delivered", verified.job().status());
+            assertEquals("src/format.py", verified.job().sourceFile());
+            assertEquals(followUp.id(), verified.job().caller().id());
             assertTrue(verified.deliverable().contains("Not confirmed"));
             assertTrue(verified.deliverable().contains("upper()"));
             var malformedFollowUp = jobs.requestReviewFollowUp(human, completedReview.id(), 1);

@@ -85,11 +85,17 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   await jobs.getByRole('button', { name:'Close', exact:true }).click();
   await page.getByRole('button', { name:'Close board' }).click();
   delegatedJobs = [{ id:10, name:'Worker model', rosterRole:'developer', status:'running', parentJobId:9,
-    caller:{ kind:'agent', id:9 }, pluginName:'Graphify', pluginIcon:'G', createdAt:new Date().toISOString() }];
+    caller:{ kind:'agent', id:9 }, sourceFile:'src/grouping.js',
+    pluginName:'Graphify', pluginIcon:'G', createdAt:new Date().toISOString() }];
   const worker = page.locator('[data-agent-job="10"]');
   await worker.and(page.locator('[data-agent-phase="entering"]')).waitFor({ timeout:10000 });
   await worker.and(page.locator('[data-agent-phase="working"]')).waitFor({ timeout:10000 });
   assert.equal(await worker.textContent(), 'Worker model · G · Graphify');
+  await worker.click();
+  const activity = page.getByRole('dialog');
+  await activity.getByText('src/grouping.js', { exact:true }).waitFor();
+  await activity.getByText('Manager model', { exact:true }).waitFor();
+  await activity.getByRole('button', { name:'Close', exact:true }).click();
   await page.getByRole('button', { name:'Shared worktable', exact:true }).click();
   await page.getByRole('button', { name:'Project agent jobs' }).click();
   await jobs.getByRole('button', { name:'Working' }).click();

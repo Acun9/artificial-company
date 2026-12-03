@@ -261,7 +261,9 @@ export function mountOffice(container, members, studio, {
   }
   for (const place of agentPlaces.values()) {
     const { job } = place;
-    const label = document.createElement('span');
+    const label = document.createElement('button');
+    label.type = 'button';
+    label.dataset.action = 'agent-job-activity';
     label.className = 'avatar-name agent-job-name';
     label.dataset.agentJob = job.id;
     label.textContent = [job.name, job.pluginIcon, job.pluginName].filter(Boolean).join(' · ');

@@ -771,6 +771,18 @@ function renderDetail(task, versionChanged) {
   dialog.scrollTop = scroll;
 }
 
+function agentJobActivity(job) {
+  const caller = job.caller;
+  const assignedBy = caller?.kind === 'agent' ? state.agentJobs?.find(item => item.id === caller.id)?.name
+    : caller?.kind === 'human' ? state.members.find(member => member.id === caller.id)?.name
+    : caller?.kind === 'roster' ? t.rosterManager : null;
+  return `${dialogHeader(job.name)}
+    <div class="modal-body"><dl>
+      <dt>${html(t.agentJobSourceFile)}</dt><dd>${html(job.sourceFile || t.agentJobNoSourceFile)}</dd>
+      <dt>${html(t.agentJobAssignedBy)}</dt><dd>${html(assignedBy || t.agentJobUnknownCaller)}</dd>
+    </dl></div>`;
+}
+
 function renderDialog(details) {
   const task = details.kind === 'detail' ? state.tasks.find(item => item.id === details.id) : null;
   dialog.innerHTML = details.kind === 'member' ? memberDialog() : details.kind === 'task' ? taskDialog(details.assigneeId)
@@ -780,6 +792,7 @@ function renderDialog(details) {
     : details.kind === 'company-setup' ? setupGuide(details.status)
     : details.kind === 'project-roster' ? projectRosterDialog(details)
     : details.kind === 'project-jobs' ? projectJobsDialog(details)
+    : details.kind === 'agent-job-activity' ? agentJobActivity(details.job)
     : details.kind === 'profile' ? profileDialog(details.edit)
     : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}<div class="modal-body">${button('company-setup', t.companySetup, 'building', 'secondary')} ${button('logout', t.signOut, 'logout', 'secondary')}</div>`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
@@ -1212,6 +1225,11 @@ document.addEventListener('click', async event => {
     return;
   }
   if (target.dataset.action === 'retry') { sync(); return; }
+  if (target.dataset.action === 'agent-job-activity') {
+    const job = state?.agentJobs?.find(item => item.id === Number(target.dataset.agentJob));
+    if (job) openDialog({ kind:'agent-job-activity', job }, target);
+    return;
+  }
   if (target.dataset.action === 'company-setup') {
     const workspace = state?.company.id;
     try {

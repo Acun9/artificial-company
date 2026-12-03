@@ -22,6 +22,7 @@
 }
 .office-miniature .agent-job-name {
   position: absolute; bottom: auto; transform: translate(-50%,-100%);
+  border: 0; pointer-events: auto; cursor: pointer;
 }
 .office-miniature .desk-signals {
   position: absolute; top: 80%; left: 50%; transform: translateX(-50%);

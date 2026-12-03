@@ -24,7 +24,7 @@ class ProjectAgentJobs {
     private static final String SNAPSHOT_COLUMNS = """
             j.id, j.human_caller_id, j.manager_position, j.parent_id, j.previous_id, next.id AS next_id,
             j.roster_role, j.roster_position, j.name, j.plugin_name, j.plugin_icon, j.status,
-            j.created_at, j.started_at, j.completed_at, j.finished_at
+            j.created_at, j.started_at, j.completed_at, j.finished_at, j.source_file
             """;
 
     record Project(long companyId, long projectId) {
@@ -33,7 +33,11 @@ class ProjectAgentJobs {
         }
     }
     record RosterRole(String role, int position) {}
-    record Display(String name, String pluginName, String pluginIcon) {}
+    record Display(String name, String pluginName, String pluginIcon, String sourceFile) {
+        Display(String name, String pluginName, String pluginIcon) {
+            this(name, pluginName, pluginIcon, null);
+        }
+    }
     record Participant(String kind, Long id, String role, Integer position) {
         Participant(String kind, long id) {
             this(kind, id, null, null);
@@ -42,7 +46,7 @@ class ProjectAgentJobs {
     record Job(long id, Participant caller, Long parentJobId, Long previousJobId, Long nextJobId,
                String rosterRole, int rosterPosition, String name, String pluginName, String pluginIcon,
                String status, Instant createdAt, Instant startedAt, Instant completedAt, Instant finishedAt,
-               Participant recipient) {}
+               Participant recipient, String sourceFile) {}
     record Work(Job job, String model, String input, String deliverable, String failure, boolean repositoryReview) {}
     record ReviewFinding(long repositoryId, RosterRole reviewer, RepositoryReviewReport.Finding finding) {}
     private record Lease(Project project, long id) {}
@@ -301,10 +305,11 @@ class ProjectAgentJobs {
         String pluginIcon = OfficeFields.text(display.pluginIcon(), "name", 200, false);
         long id = db.queryForObject("""
                 INSERT INTO ac_project_agent_job (company_id, project_id, human_caller_id, manager_position,
-                    parent_id, previous_id, roster_role, roster_position, model, input, name, plugin_name, plugin_icon)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, '')) RETURNING id
+                    parent_id, previous_id, roster_role, roster_position, model, input, name, plugin_name, plugin_icon, source_file)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?) RETURNING id
                 """, Long.class, project.companyId(), project.projectId(), origin.humanId(), origin.managerPosition(),
-                parentId, previousId, target.role(), target.position(), model, input, name, pluginName, pluginIcon);
+                parentId, previousId, target.role(), target.position(), model, input, name, pluginName, pluginIcon,
+                display.sourceFile());
         return work(project, id).job();
     }
 
@@ -366,7 +371,7 @@ class ProjectAgentJobs {
         return new Job(rs.getLong("id"), caller, parent, previous, next, rs.getString("roster_role"),
                 rs.getInt("roster_position"), rs.getString("name"), rs.getString("plugin_name"), rs.getString("plugin_icon"),
                 status, timestamp(rs, "created_at"), timestamp(rs, "started_at"), timestamp(rs, "completed_at"),
-                timestamp(rs, "finished_at"), recipient);
+                timestamp(rs, "finished_at"), recipient, rs.getString("source_file"));
     }
 
     private static Instant timestamp(ResultSet rs, String column) throws SQLException {
