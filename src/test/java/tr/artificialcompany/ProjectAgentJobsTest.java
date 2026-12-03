@@ -206,6 +206,7 @@ class ProjectAgentJobsTest {
             assertNotEquals(selected.reviewer().role(), verified.job().rosterRole());
             assertEquals("delivered", verified.job().status());
             assertEquals("src/format.py", verified.job().sourceFile());
+            assertTrue(verified.input().startsWith("Verify the finding against the current file."));
             assertEquals(followUp.id(), verified.job().caller().id());
             assertTrue(verified.deliverable().contains("Not confirmed"));
             assertTrue(verified.deliverable().contains("upper()"));

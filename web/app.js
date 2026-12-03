@@ -771,7 +771,7 @@ function renderDetail(task, versionChanged) {
   dialog.scrollTop = scroll;
 }
 
-function agentJobActivity(job) {
+function agentJobActivity({ job, detail }) {
   const caller = job.caller;
   const assignedBy = caller?.kind === 'agent' ? state.agentJobs?.find(item => item.id === caller.id)?.name
     : caller?.kind === 'human' ? state.members.find(member => member.id === caller.id)?.name
@@ -780,7 +780,12 @@ function agentJobActivity(job) {
     <div class="modal-body"><dl>
       <dt>${html(t.agentJobSourceFile)}</dt><dd>${html(job.sourceFile || t.agentJobNoSourceFile)}</dd>
       <dt>${html(t.agentJobAssignedBy)}</dt><dd>${html(assignedBy || t.agentJobUnknownCaller)}</dd>
-    </dl></div>`;
+    </dl>
+    ${detail ? `<dl>
+      <dt>${html(t.agentJobInstruction)}</dt><dd class="task-description">${html(detail.instruction)}</dd>
+      <dt>${html(t.agentJobExpectedDelivery)}</dt><dd>${html(t.agentJobDeliveries[detail.expectedDelivery])}</dd>
+    </dl>` : button('open-agent-job-detail', t.agentJobDetails, 'file', 'secondary')}
+    </div>`;
 }
 
 function renderDialog(details) {
@@ -792,7 +797,7 @@ function renderDialog(details) {
     : details.kind === 'company-setup' ? setupGuide(details.status)
     : details.kind === 'project-roster' ? projectRosterDialog(details)
     : details.kind === 'project-jobs' ? projectJobsDialog(details)
-    : details.kind === 'agent-job-activity' ? agentJobActivity(details.job)
+    : details.kind === 'agent-job-activity' ? agentJobActivity(details)
     : details.kind === 'profile' ? profileDialog(details.edit)
     : details.kind === 'personal-settings' ? `${dialogHeader(t.personalSettings)}<div class="modal-body">${button('company-setup', t.companySetup, 'building', 'secondary')} ${button('logout', t.signOut, 'logout', 'secondary')}</div>`
     : ['offer-help', 'verify-help'].includes(details.kind) ? helpDialog()
@@ -1228,6 +1233,25 @@ document.addEventListener('click', async event => {
   if (target.dataset.action === 'agent-job-activity') {
     const job = state?.agentJobs?.find(item => item.id === Number(target.dataset.agentJob));
     if (job) openDialog({ kind:'agent-job-activity', job }, target);
+    return;
+  }
+  if (target.dataset.action === 'open-agent-job-detail' && activeDialog?.kind === 'agent-job-activity') {
+    const details = activeDialog;
+    const projectId = state.project.id;
+    target.disabled = true;
+    try {
+      const detail = await api(`company/projects/${projectId}/jobs/${details.job.id}/detail`);
+      if (activeDialog === details && state?.project.id === projectId) {
+        details.detail = detail;
+        renderDialog(details);
+        dialog.querySelector('[data-action="close"]')?.focus();
+      }
+    } catch (error) {
+      if (error.status === 401) showAuth(true);
+      else if (activeDialog === details) notify(error.key, error.message);
+    } finally {
+      target.disabled = false;
+    }
     return;
   }
   if (target.dataset.action === 'company-setup') {

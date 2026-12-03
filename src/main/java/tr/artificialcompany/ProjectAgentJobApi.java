@@ -35,6 +35,7 @@ class ProjectAgentJobApi {
     record FollowUpRequest(Integer findingIndex) {}
     record Repositories(List<GitHubReviewSource.Repository> repositories) {}
     record Queued(long id) {}
+    record Detail(String instruction, String expectedDelivery) {}
     record Result(Job job, String deliverable, String failure,
                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                   RepositoryReviewReport report) {}
@@ -135,10 +136,23 @@ class ProjectAgentJobApi {
         return new Result(work.job(), answer, work.failure(), work.repositoryReview() ? RepositoryReviewReport.parse(answer) : null);
     }
 
+    @GetMapping("/{id}/detail")
+    Detail detail(@PathVariable long projectId, @PathVariable long id, HttpSession session) {
+        var work = jobs.work(Project.of(projectScope(projectId, session)), id);
+        String expectedDelivery = work.repositoryReview() ? "repository_review"
+                : work.job().sourceFile() != null ? "finding_verification" : "text";
+        return new Detail(work.input(), expectedDelivery);
+    }
+
     private Scope ownerProject(long projectId, HttpSession session) {
+        var scope = projectScope(projectId, session);
+        scope.requireOwner();
+        return scope;
+    }
+
+    private Scope projectScope(long projectId, HttpSession session) {
         if (!(session.getAttribute("accountId") instanceof Long id)) throw ApiFailure.loginRequired();
         var scope = access.forUser(id);
-        scope.requireOwner();
         if (scope.project().id() != projectId) throw new ApiFailure(HttpStatus.NOT_FOUND, "agentJob.missing");
         return scope;
     }

@@ -54,6 +54,9 @@ test('the project worktable sends a brief to the manager and reviews a selected 
     await route.fulfill({ json:{ id:9 } });
   });
   await page.route('**/api/company/projects/8/jobs/9', route => route.fulfill({ json:result }));
+  await page.route('**/api/company/projects/8/jobs/10/detail', route => route.fulfill({
+    json:{ instruction:'Check whether the current file appends the final group.', expectedDelivery:'finding_verification' },
+  }));
   await page.route('**/api/company/projects/8/jobs/repositories', route => route.fulfill({
     json:{ repositories:[{ id:34, fullName:'sample/office' }, { id:35, fullName:'sample/tools' }] },
   }));
@@ -95,6 +98,9 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   const activity = page.getByRole('dialog');
   await activity.getByText('src/grouping.js', { exact:true }).waitFor();
   await activity.getByText('Manager model', { exact:true }).waitFor();
+  await activity.getByRole('button', { name:'Task details' }).click();
+  await activity.getByText('Check whether the current file appends the final group.', { exact:true }).waitFor();
+  await activity.getByText('Verification report with a conclusion and evidence from the file.', { exact:true }).waitFor();
   await activity.getByRole('button', { name:'Close', exact:true }).click();
   await page.getByRole('button', { name:'Shared worktable', exact:true }).click();
   await page.getByRole('button', { name:'Project agent jobs' }).click();
