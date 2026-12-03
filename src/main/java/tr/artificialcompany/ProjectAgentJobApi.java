@@ -31,21 +31,27 @@ class ProjectAgentJobApi {
     private static final int MAX_PENDING = 4;
 
     record Brief(String brief) {}
+    record ReviewRequest(long repositoryId) {}
+    record Repositories(List<GitHubReviewSource.Repository> repositories) {}
     record Queued(long id) {}
-    record Result(Job job, String deliverable, String failure) {}
+    record Result(Job job, String deliverable, String failure,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                  RepositoryReviewReport report) {}
     private record Run(Project project, long id) {}
 
     private final OfficeAccess access;
     private final ProjectAgentJobs jobs;
     private final ProjectAgentExecution execution;
+    private final GitHubReviewSource reviewSource;
     private final ConcurrentHashMap<Run, FutureTask<Void>> pending = new ConcurrentHashMap<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> daemon(task, "project-agent-jobs"));
     private final ScheduledExecutorService maintenance = Executors.newSingleThreadScheduledExecutor(
             task -> daemon(task, "project-agent-leases"));
 
-    ProjectAgentJobApi(OfficeAccess access, ProjectAgentJobs jobs) {
+    ProjectAgentJobApi(OfficeAccess access, ProjectAgentJobs jobs, GitHubReviewSource reviewSource) {
         this.access = access;
         this.jobs = jobs;
+        this.reviewSource = reviewSource;
         this.execution = new ProjectAgentExecution(jobs, (workspace, request) -> new LocalCodexJobRunner(
                 workspace, Duration.ofMinutes(2), 64 * 1024, LocalCodexJobRunner::codexCommand).run(request),
                 Path.of(System.getProperty("java.io.tmpdir")));
@@ -55,15 +61,40 @@ class ProjectAgentJobApi {
     @ResponseStatus(HttpStatus.ACCEPTED)
     synchronized Queued queue(@PathVariable long projectId, @RequestBody Brief input, HttpSession session) {
         var scope = ownerProject(projectId, session);
+        requireCapacity();
+        var job = jobs.requestManagerBrief(scope, input.brief());
+        var project = Project.of(scope);
+        return enqueue(new Run(project, job.id()), () -> execution.run(project, job.id()));
+    }
+
+    @GetMapping("/repositories")
+    Repositories repositories(@PathVariable long projectId, HttpSession session) {
+        var scope = ownerProject(projectId, session);
+        return new Repositories(reviewSource.repositories(scope.company().id()));
+    }
+
+    @PostMapping("/repository-review")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    synchronized Queued queueReview(@PathVariable long projectId, @RequestBody ReviewRequest input, HttpSession session) {
+        var scope = ownerProject(projectId, session);
+        requireCapacity();
+        var job = jobs.requestRepositoryReview(scope, input.repositoryId());
+        var project = Project.of(scope);
+        return enqueue(new Run(project, job.id()), () -> execution.runReview(project, job.id(),
+                () -> reviewSource.snapshot(scope.company().id(), input.repositoryId())));
+    }
+
+    private void requireCapacity() {
         if (pending.size() >= MAX_PENDING || worker.isShutdown()) {
             throw new ApiFailure(HttpStatus.SERVICE_UNAVAILABLE, "agentJob.busy");
         }
-        var job = jobs.requestManagerBrief(scope, input.brief());
-        var run = new Run(Project.of(scope), job.id());
+    }
+
+    private Queued enqueue(Run run, Runnable executionTask) {
         var task = new FutureTask<Void>(() -> {
             try {
                 if (jobs.renew(run.project(), run.id())) {
-                    execution.run(run.project(), run.id());
+                    executionTask.run();
                     jobs.release(run.project(), run.id());
                 } else {
                     jobs.interrupt(run.project(), run.id());
@@ -75,7 +106,7 @@ class ProjectAgentJobApi {
         });
         pending.put(run, task);
         worker.execute(task);
-        return new Queued(job.id());
+        return new Queued(run.id());
     }
 
     @GetMapping("/{id}")
@@ -87,7 +118,7 @@ class ProjectAgentJobApi {
             work = jobs.work(project, work.job().nextJobId());
         }
         String answer = "delivered".equals(work.job().status()) ? work.deliverable() : null;
-        return new Result(work.job(), answer, work.failure());
+        return new Result(work.job(), answer, work.failure(), work.repositoryReview() ? RepositoryReviewReport.parse(answer) : null);
     }
 
     private Scope ownerProject(long projectId, HttpSession session) {

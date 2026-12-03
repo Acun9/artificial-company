@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS ac_project_agent_job (
 
 CREATE INDEX IF NOT EXISTS ac_project_agent_job_scope ON ac_project_agent_job(company_id, project_id, id);
 ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS lease_until timestamptz;
+ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS repository_review boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS ac_project_agent_job_lease ON ac_project_agent_job(lease_until) WHERE lease_until IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS ac_task (

@@ -145,6 +145,33 @@ class ProjectAgentJobsTest {
                     .run(project, foreignStaffing.id());
             assertEquals("invalid_response", jobs.work(project, foreignStaffing.id()).failure());
             assertEquals(List.of(new RosterRole("manager", 0)), jobs.roster(siblingProject));
+            var review = jobs.requestRepositoryReview(human, 123L);
+            var reviewExecution = new ProjectAgentExecution(jobs, (workspace, request) ->
+                    new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                            "{\"kind\":\"repository_review\",\"findings\":[{\"file\":\"missing.js\",\"summary\":\"Invalid path\"}]}",
+                            false, "", false), workspaces);
+            reviewExecution.runReview(project, review.id(), () -> java.util.Map.of("calculator.js", "return 1;"));
+            assertEquals("invalid_response", jobs.work(project, review.id()).failure());
+            assertTrue(jobs.work(project, review.id()).repositoryReview());
+            var completedReview = jobs.requestRepositoryReview(human, 123L);
+            String findings = """
+                    {"kind":"repository_review","findings":[
+                      {"file":"calculator.js","summary":"Addition subtracts instead."},
+                      {"file":"src/format.py","summary":"Uppercase function returns lowercase."}
+                    ]}
+                    """;
+            var executionWithFindings = new ProjectAgentExecution(jobs, (workspace, request) -> {
+                assertTrue(request.prompt().contains("calculator.js"));
+                assertTrue(request.prompt().contains("src/format.py"));
+                return new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                        findings, false, "", false);
+            }, workspaces);
+            executionWithFindings.runReview(project, completedReview.id(), () -> java.util.Map.of(
+                    "calculator.js", "export const add = (a, b) => a - b;",
+                    "src/format.py", "def uppercase(text): return text.lower()"));
+            var completedWork = jobs.work(project, completedReview.id());
+            assertEquals("delivered", completedWork.job().status());
+            assertEquals(RepositoryReviewReport.parse(findings), RepositoryReviewReport.parse(completedWork.deliverable()));
             var rejected = jobs.requestManagerBrief(human, "Invalid target test");
             var invalid = new ProjectAgentExecution(jobs, (workspace, request) ->
                     new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,

@@ -43,7 +43,7 @@ class ProjectAgentJobs {
                String rosterRole, int rosterPosition, String name, String pluginName, String pluginIcon,
                String status, Instant createdAt, Instant startedAt, Instant completedAt, Instant finishedAt,
                Participant recipient) {}
-    record Work(Job job, String model, String input, String deliverable, String failure) {}
+    record Work(Job job, String model, String input, String deliverable, String failure, boolean repositoryReview) {}
     private record Lease(Project project, long id) {}
     private record Origin(Long humanId, Integer managerPosition) {
         Participant participant() {
@@ -77,6 +77,16 @@ class ProjectAgentJobs {
 
     @Transactional
     public Job requestManagerBrief(Scope scope, String brief) {
+        return requestManager(scope, brief, false);
+    }
+
+    @Transactional
+    public Job requestRepositoryReview(Scope scope, long repositoryId) {
+        if (repositoryId <= 0) throw ApiFailure.invalid("repositoryReview.missing");
+        return requestManager(scope, "Repository review #" + repositoryId, true);
+    }
+
+    private Job requestManager(Scope scope, String brief, boolean review) {
         scope.requireOwner();
         requireContent(brief, 8_000);
         var project = Project.of(scope);
@@ -85,8 +95,11 @@ class ProjectAgentJobs {
                 .findFirst().orElseThrow(ProjectAgentJobs::missing);
         var job = insert(project, new Origin(scope.user().id(), null), null, null, manager, brief,
                 new Display(rosterModel(project, manager), null, null));
-        db.update("UPDATE ac_project_agent_job SET lease_until = clock_timestamp() + interval '30 seconds' WHERE id = ?",
-                job.id());
+        db.update("""
+                UPDATE ac_project_agent_job
+                SET lease_until = clock_timestamp() + interval '30 seconds', repository_review = ?
+                WHERE id = ?
+                """, review, job.id());
         return job;
     }
 
@@ -291,11 +304,12 @@ class ProjectAgentJobs {
     }
 
     private Record find(Project project, long id) {
-        return db.query("SELECT " + SNAPSHOT_COLUMNS + ", j.model, j.input, j.deliverable, j.failure " + JOBS + " AND j.id = ?",
+        return db.query("SELECT " + SNAPSHOT_COLUMNS + ", j.model, j.input, j.deliverable, j.failure, j.repository_review "
+                        + JOBS + " AND j.id = ?",
                 (rs, index) -> {
                     var origin = origin(rs);
                     return new Record(origin, new Work(snapshot(rs, origin), rs.getString("model"), rs.getString("input"),
-                            rs.getString("deliverable"), rs.getString("failure")));
+                            rs.getString("deliverable"), rs.getString("failure"), rs.getBoolean("repository_review")));
                 }, project.companyId(), project.projectId(), id).stream().findFirst().orElseThrow(ProjectAgentJobs::missing);
     }
 

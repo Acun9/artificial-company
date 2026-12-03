@@ -49,6 +49,14 @@ For a local appeal trial, set `AC_TRIAL_APPEAL_REVIEWER` to a separate employee 
 
 ## Agents
 
+### GitHub repository reviews
+
+Connect the company's GitHub account in **Settings → Company setup**. Register a GitHub App with **Contents** set to **Read-only** and install it on the same GitHub account or organization. Select the repositories that the office may review. Public and private repositories can be included. [GitHub App permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)
+
+For the local server, set `AC_GITHUB_APP_ID` to the app's numeric ID and `AC_GITHUB_APP_PRIVATE_KEY_FILE` to the path of its private key file. Keep that file outside the repository. Restart `Start.cmd` to load the app settings. Open **Project agent jobs** at the shared worktable, select **Find GitHub repositories**, choose a repository, and select **Review repository**. Reopen the delivered job to see the findings by file.
+
+The GitHub App reads a snapshot of the selected repository's default branch. The snapshot includes up to 20 supported UTF-8 source files and 18 KB of source and path data. Codex receives the snapshot as text for review.
+
 Sign in to the local Codex CLI, then open the shared worktable as the company owner. In **Project roster**, configure a manager and the other Codex models for the project. Open **Project agent jobs**, enter a text brief, and select **Send to manager**. The configured manager chooses the first worker from that project’s roster. Workers can delegate to a child job or hand work to a successor from the same roster. Open the job from the same panel to follow progress and read its text deliverable or failure. The manager can also add a named Codex developer to the current project through a brief. The new developer appears in **Project roster** and can receive work from that project.
 
 Jobs appear in the office when they are called. A robot enters through the left door, collects the file from its caller and uses a temporary station while working. After completion it carries the file to the recipient, which can be another agent. A roster entry alone does not occupy a station. When plugin metadata is available for a job, the office shows it with the robot or station.

@@ -360,6 +360,13 @@ function projectJobOutput(result) {
   return result?.deliverable || (result?.failure && (t.jobFailures[result.failure] ?? t.jobFailures.failed)) || '';
 }
 
+function renderProjectJobOutput(result) {
+  if (!result?.report) return `<p class="task-description">${html(projectJobOutput(result))}</p>`;
+  if (!result.report.findings.length) return `<p>${html(t.jobNoFindings)}</p>`;
+  return `<ul>${result.report.findings.map(finding => `<li><code>${html(finding.file)}</code>
+    <p class="task-description">${html(finding.summary)}</p></li>`).join('')}</ul>`;
+}
+
 function projectJobsDialog(details) {
   const manager = details.manager;
   return `${dialogHeader(t.projectJobs, state.project.name)}
@@ -369,13 +376,24 @@ function projectJobsDialog(details) {
           <textarea name="brief" rows="4" maxlength="8000" required></textarea></label>
           ${formMessage()}<div class="modal-footer">${submit(t.jobSend)}</div></form>`
         : `<p class="muted">${t.jobManagerMissing}</p>`}
+      ${manager ? `<section data-review-repositories>${repositoryReviewForm(details.repositories)}</section>` : ''}
       <ul class="team-list" data-project-job-list>${projectJobList(details)}</ul>
       <section data-project-job-result aria-live="polite" ${details.jobId == null ? 'hidden' : ''}>
         <h3>${t.jobResult}</h3>
         <p data-job-status>${html(t.jobStatuses[details.result?.job.status])}</p>
-        <p class="task-description" data-job-output>${html(projectJobOutput(details.result))}</p>
+        <div data-job-output>${renderProjectJobOutput(details.result)}</div>
       </section>
     </div>`;
+}
+
+function repositoryReviewForm(repositories) {
+  if (!repositories) return button('find-review-repositories', t.findReviewRepositories, 'folder', 'secondary');
+  if (!repositories.length) return `<p class="muted">${t.noReviewRepositories}</p>`;
+  return `<form class="form-stack" data-form="repository-review">
+    <label class="field"><span>${t.reviewRepositoryLabel}</span>
+      <select name="repositoryId" required><option value="">${t.chooseReviewRepository}</option>
+        ${namedOptions(repositories, repository => repository.fullName)}</select></label>
+    ${formMessage()}<div class="modal-footer">${submit(t.reviewRepositorySubmit, 'secondary')}</div></form>`;
 }
 
 function projectJobList(details) {
@@ -402,10 +420,10 @@ async function refreshProjectJob(details) {
   section.hidden = false;
   const status = section.querySelector('[data-job-status]');
   const output = section.querySelector('[data-job-output]');
-  const message = projectJobOutput(result);
+  const message = renderProjectJobOutput(result);
   const statusText = t.jobStatuses[result.job.status] ?? '';
   if (status.textContent !== statusText) status.textContent = statusText;
-  if (output.textContent !== message) output.textContent = message;
+  if (output.innerHTML !== message) output.innerHTML = message;
 }
 
 function projectRosterDialog(details) {
@@ -1231,6 +1249,26 @@ document.addEventListener('click', async event => {
     }
     return;
   }
+  if (target.dataset.action === 'find-review-repositories' && activeDialog?.kind === 'project-jobs'
+      && state?.user.role === 'owner') {
+    const details = activeDialog;
+    target.disabled = true;
+    try {
+      const { repositories } = await api(`company/projects/${details.projectId}/jobs/repositories`);
+      if (activeDialog === details) {
+        details.repositories = repositories;
+        const section = dialog.querySelector('[data-review-repositories]');
+        section.innerHTML = repositoryReviewForm(repositories);
+        section.querySelector('select')?.focus();
+      }
+    } catch (error) {
+      if (error.status === 401) showAuth(true);
+      else if (activeDialog === details) notify(error.key, error.message);
+    } finally {
+      target.disabled = false;
+    }
+    return;
+  }
   if (target.dataset.jobId && activeDialog?.kind === 'project-jobs') {
     const details = activeDialog;
     details.jobId = Number(target.dataset.jobId);
@@ -1401,9 +1439,13 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (!state || !activeDialog) return;
-  if (kind === 'project-brief' && activeDialog.kind === 'project-jobs' && state.user.role === 'owner') {
+  if (['project-brief', 'repository-review'].includes(kind)
+      && activeDialog.kind === 'project-jobs' && state.user.role === 'owner') {
     const details = activeDialog;
-    mutate(`company/projects/${details.projectId}/jobs`, { brief:data.brief }, async result => {
+    const review = kind === 'repository-review';
+    const path = `company/projects/${details.projectId}/jobs${review ? '/repository-review' : ''}`;
+    const body = review ? { repositoryId:Number(data.repositoryId) } : { brief:data.brief };
+    mutate(path, body, async result => {
       if (activeDialog === details) {
         form.reset();
         details.jobId = result.id;

@@ -19,7 +19,7 @@ const returnReason = 'Please include a link to the revised message.';
 const revisedEvidence = 'https://example.org/submissions/welcome';
 const approvalReason = 'I checked the revised message and its link.';
 
-test('the project worktable sends a brief to the manager and updates the result', async t => {
+test('the project worktable sends a brief to the manager and reviews a selected GitHub repository', async t => {
   const browser = await chromium.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
   t.after(() => browser.close());
@@ -54,6 +54,17 @@ test('the project worktable sends a brief to the manager and updates the result'
     await route.fulfill({ json:{ id:9 } });
   });
   await page.route('**/api/company/projects/8/jobs/9', route => route.fulfill({ json:result }));
+  await page.route('**/api/company/projects/8/jobs/repositories', route => route.fulfill({
+    json:{ repositories:[{ id:34, fullName:'sample/office' }, { id:35, fullName:'sample/tools' }] },
+  }));
+  await page.route('**/api/company/projects/8/jobs/repository-review', async route => {
+    assert.deepEqual(route.request().postDataJSON(), { repositoryId:35 });
+    result = { job:{ ...result.job, id:11 }, report:{ kind:'repository_review',
+      findings:[{ file:'src/totals.js', summary:'The first item is skipped.' },
+        { file:'src/grouping.js', summary:'The last group is omitted. <img src=x>' }] } };
+    await route.fulfill({ status:202, json:{ id:11 } });
+  });
+  await page.route('**/api/company/projects/8/jobs/11', route => route.fulfill({ json:result }));
   await page.goto('/');
   await page.locator('.office-panel').waitFor();
   assert.equal(await page.locator('[data-desk-kind="agent"], [data-agent-job]').count(), 0);
@@ -78,6 +89,16 @@ test('the project worktable sends a brief to the manager and updates the result'
   result = { job:{ ...result.job, status:'delivered', recipient:{ kind:'human', id:1 },
     finishedAt:new Date().toISOString() }, deliverable:'The welcome guide is ready.' };
   await jobs.getByText('The welcome guide is ready.', { exact:true }).waitFor({ timeout:10000 });
+  await jobs.getByRole('button', { name:'Find GitHub repositories' }).click();
+  await jobs.getByLabel('GitHub repository').selectOption({ label:'sample/tools' });
+  await jobs.getByRole('button', { name:'Review repository', exact:true }).click();
+  await jobs.getByText('src/totals.js', { exact:true }).waitFor({ timeout:10000 });
+  await jobs.getByText('src/totals.js', { exact:true }).locator('..')
+    .getByText('The first item is skipped.', { exact:true }).waitFor();
+  await jobs.getByText('src/grouping.js', { exact:true }).waitFor();
+  await jobs.getByText('The last group is omitted. <img src=x>', { exact:true }).waitFor();
+  assert.equal(await jobs.locator('[data-job-output] img').count(), 0);
+
 });
 
 test('a new owner resumes company setup after signing in again', async t => {
