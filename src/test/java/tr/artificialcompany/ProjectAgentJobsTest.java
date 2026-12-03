@@ -180,6 +180,14 @@ class ProjectAgentJobsTest {
             var selected = jobs.reviewFinding(human, completedReview.id(), 1);
             assertEquals(123L, selected.repositoryId());
             var verification = new ProjectAgentExecution(jobs, (workspace, request) -> {
+                String liveModel = System.getenv("AC_TEST_VERIFICATION_CODEX_MODEL");
+                if (liveModel != null && !liveModel.isBlank()) {
+                    var result = new LocalCodexJobRunner(workspaces, java.time.Duration.ofMinutes(2), 64 * 1024,
+                            LocalCodexJobRunner::codexCommand).run(
+                            new LocalCodexJobRunner.Job(workspace, liveModel, request.prompt()));
+                    assertEquals(LocalCodexJobRunner.Outcome.SUCCEEDED, result.outcome(), result::logs);
+                    return result;
+                }
                 String answer;
                 if (request.prompt().startsWith("Assign")) {
                     assertTrue(request.prompt().contains("src/format.py"));
@@ -192,11 +200,13 @@ class ProjectAgentJobsTest {
                         answer, false, "", false);
             }, workspaces);
             verification.runVerification(project, followUp.id(), selected, () -> "return text.upper()");
-            var verified = jobs.work(project, jobs.work(project, followUp.id()).job().nextJobId());
-            assertEquals("tester", verified.job().rosterRole());
+            var managerWork = jobs.work(project, followUp.id());
+            assertNotNull(managerWork.job().nextJobId(), managerWork::failure);
+            var verified = jobs.work(project, managerWork.job().nextJobId());
+            assertNotEquals(selected.reviewer().role(), verified.job().rosterRole());
             assertEquals("delivered", verified.job().status());
             assertTrue(verified.deliverable().contains("Not confirmed"));
-            assertTrue(verified.deliverable().contains("The file now calls upper()."));
+            assertTrue(verified.deliverable().contains("upper()"));
             assertThrows(ApiFailure.class, () -> jobs.requestReviewFollowUp(human, completedReview.id(), 2));
             assertThrows(ApiFailure.class, () -> jobs.requestReviewFollowUp(human, review.id(), 0));
             var rejected = jobs.requestManagerBrief(human, "Invalid target test");
