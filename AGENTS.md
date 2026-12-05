@@ -8,9 +8,9 @@ Read the README sections and tests relevant to the workflow you are changing. Pu
 
 To locate code, callers, or tests, request compact results from Graphify first. Read only relevant local sections. Use a targeted local search for unavailable, stale or incomplete results and for uncommitted changes.
 
-In the owner's workspace, private documents live in the sibling checkout `../artificial-company-internal/`. Read the introduction of its `PROJE_KARARLARI.md` up to the first numbered section, then search for relevant decisions and open questions. Consult decision history when you need a rule's rationale or predecessor. Use the relevant stage in its `SURUM_PLANI.md` for planning, implementation and acceptance criteria.
+For owner work, read `DEVIR.md` first from the authorized private companion repository: use the sibling checkout if it is available and current, or a configured, authorized repository connection. Check the handoff's application revision against the application checkout before resuming. If you cannot read the private notes, do not guess the next stage; report the missing access. Public contributions can still follow the public README and tests.
 
-Read the sibling checkout's `DEVIR.md` if available and verify pending work against the application checkout. Keep current status, pending work and the next step in the handoff. Open its linked archive only when needed.
+Use `SURUM_PLANI.md` only for the relevant stage and acceptance criteria. Read the relevant current section of `PROJE_KARARLARI.md` for product decisions; open its decision history or the handoff archive only when needed. Keep `DEVIR.md` limited to verified status, pending work, and the next step.
 
 If a request conflicts with an existing decision, determine whether the owner explicitly changed the rule. If the choice is unclear, ask about that specific conflict and continue any independent work.
 
@@ -28,4 +28,4 @@ If a request conflicts with an existing decision, determine whether the owner ex
 
 ## Approval after significant changes
 
-After a significant development milestone, finish the relevant verification, summarize the changes and test results, and pause development for the project owner's approval. Obtain explicit approval before committing and pushing that milestone to GitHub.
+After a significant development milestone, finish the relevant verification and summarize the changes and test results. By default, pause for the project owner's explicit approval before committing and pushing. An explicit advance approval for the active task satisfies this requirement only within its stated scope, including repository, changes, and verification conditions. The role-specific approvals in the private `HEDEFLER.md` only apply when the owner has assigned that role's workflow and the change is covered; do not treat them as general permission. New product decisions still need the owner's approval.

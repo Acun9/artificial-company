@@ -29,7 +29,7 @@ Open a regular browser window for the owner and a private window or another brow
 | Step | Account | What to do |
 | --- | --- | --- |
 | 1 | Owner | Enter your company and project names, full name, email and a password of at least eight characters. Select **Create company** and save your profile to enter the office. Existing prototype accounts can still sign in with their username. |
-| 2 | Owner | Select your avatar, choose **Add employee** and create a login for Alex. A blue desk appears. Select Alex’s avatar and choose **Assign task**. Enter “Edit the welcome message,” choose a due date, and enter starting points and a short scoring rationale, such as 5 points for drafting and reviewing the message. |
+| 2 | Owner | Open the shared worktable, choose **Team**, select **Add employee** and create a login for Alex. Close the board, select Alex’s avatar at the blue desk and choose **Assign task**. Enter “Edit the welcome message,” choose a due date, and enter starting points and a short scoring rationale, such as 5 points for drafting and reviewing the message. |
 | 3 | Employee | Open the same [local address](http://127.0.0.1:8080) in the private window. Select **Sign in** and use Alex’s login. Open the shared worktable, select the task, then select **Start task**. Enter “The first draft is ready” under **Submission evidence**, then select **Submit work**. |
 | 4 | Owner | Open the task. Enter “Please include a link to the final draft” under **Review notes**, then select **Request changes**. |
 | 5 | Employee | Read the review note, add a link as your submission evidence and select **Submit work** again. |
@@ -49,14 +49,6 @@ For a local appeal trial, set `AC_TRIAL_APPEAL_REVIEWER` to a separate employee 
 
 ## Agents
 
-### GitHub repository reviews
-
-Connect the company's GitHub account in **Settings → Company setup**. Register a GitHub App with **Contents** set to **Read-only** and install it on the same GitHub account or organization. Select the repositories that the office may review. Public and private repositories can be included. [GitHub App permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)
-
-For the local server, set `AC_GITHUB_APP_ID` to the app's numeric ID and `AC_GITHUB_APP_PRIVATE_KEY_FILE` to the path of its private key file. Keep that file outside the repository. Restart `Start.cmd` to load the app settings. Open **Project agent jobs** at the shared worktable, select **Find GitHub repositories**, choose a repository, and select **Review repository**. Reopen the delivered job to see the findings by file.
-
-The GitHub App reads a snapshot of the selected repository's default branch. The snapshot includes up to 20 supported UTF-8 source files and 18 KB of source and path data. Codex receives the snapshot as text for review.
-
 Sign in to the local Codex CLI, then open the shared worktable as the company owner. In **Project roster**, configure a manager and the other Codex models for the project. Open **Project agent jobs**, enter a text brief, and select **Send to manager**. The configured manager chooses the first worker from that project’s roster. Workers can delegate to a child job or hand work to a successor from the same roster. Open the job from the same panel to follow progress and read its text deliverable or failure. The manager can also add a named Codex developer to the current project through a brief. The new developer appears in **Project roster** and can receive work from that project.
 
 Jobs appear in the office when they are called. A robot enters through the door in the middle of the left wall, collects a file at its caller’s desk and works in an available spot around the sub-agent table. After completion it carries the file to the recipient, which can be another agent. After one minute without work, the robot visits the upper-right lounge to recharge or refill water. After five idle minutes it leaves through the same door. When plugin metadata is available for a job, the office shows it with the robot or station.
@@ -65,15 +57,23 @@ In legacy prototype offices, select the sub-agent table in the left workspace to
 
 An assigned agent can draft a submission summary from the task card. The local draft uses an excerpt from the latest submission and records its task version. When several agents have drafted summaries for the same submission, use **Saved drafts** on the task card to switch between them. Drafting runs without an external service.
 
+### GitHub repository reviews
+
+Connect the company's GitHub account in **Settings → Company setup**. Register a GitHub App with **Contents** set to **Read-only** and install it on the same GitHub account or organization. Select the repositories that the office may review. Public and private repositories can be included. [GitHub App permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)
+
+For the local server, set `AC_GITHUB_APP_ID` to the app's numeric ID and `AC_GITHUB_APP_PRIVATE_KEY_FILE` to the path of its private key file. Keep that file outside the repository. Restart `Start.cmd` to load the app settings. Open **Project agent jobs** at the shared worktable, select **Find GitHub repositories**, choose a repository, and select **Review repository**. Reopen the delivered job to see the findings by file.
+
+The GitHub App reads a snapshot of the selected repository's default branch. The snapshot includes up to 20 supported UTF-8 source files and 18 KB of source and path data. Codex receives the snapshot as text for review.
+
 ## Weekly roles (local trial)
 
 The `AC_TRIAL_WEEKLY_ROLES` switch is off by default. The local trial uses the previous Monday–Sunday week in Istanbul. For example, points earned from Monday, November 16 through Sunday, November 22, 2026 determine the roles for November 23–29. Approved work and verified contributions earn points in that period. The two highest eligible scores earn weekly roles, with a lottery for ties. Employees can opt out on the **Team** page.
 
-An active weekly manager can review submitted tasks in their project and publish one of the shared seating presets from their avatar menu, even when the office has zero manager desks. When both publish during their active terms, the first manager’s choice applies to the office. If only the second manager publishes, their choice applies. Until an active manager publishes, the office uses the active first manager’s most recently published preset from an earlier term in that project. If there is no such preset, the office uses the classic appearance.
+An active weekly manager can review submitted tasks in their project and publish one of the shared seating presets from their avatar menu, even when the office has no reserved weekly manager seats. When both publish during their active terms, the first manager’s choice applies to the office. If only the second manager publishes, their choice applies. Until an active manager publishes, the office uses the active first manager’s most recently published preset from an earlier term in that project. If there is no such preset, the office uses the classic appearance.
 
 ## Local data
 
-The launcher reuses `%LOCALAPPDATA%\ArtificialCompany\prototype-01`, including existing 0.1 accounts and tasks. Existing offices start with zero manager desks on upgrade. The database listens on port `55432` and the web server on `8080`, both on `127.0.0.1`. Account passwords are stored as salted hashes.
+The launcher reuses `%LOCALAPPDATA%\ArtificialCompany\prototype-01`, including existing 0.1 accounts and tasks. Existing offices start with no reserved weekly manager seats on upgrade. The database listens on port `55432` and the web server on `8080`, both on `127.0.0.1`. Account passwords are stored as salted hashes.
 
 If you set `-DataRoot`, choose a directory outside the project. It contains the database records and the password that the launcher generates for PostgreSQL.
 
