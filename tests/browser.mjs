@@ -19,11 +19,7 @@ const returnReason = 'Please include a link to the revised message.';
 const revisedEvidence = 'https://example.org/submissions/welcome';
 const approvalReason = 'I checked the revised message and its link.';
 
-test('the project worktable sends a brief to the manager and reviews a selected GitHub repository', async t => {
-  const browser = await chromium.launch(process.env.CHROME_PATH
-    ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ baseURL:'https://office.test' });
+async function serveOfficeBuild(page) {
   const staticRoot = new URL('../web/dist/', import.meta.url);
   const index = await readFile(new URL('index.html', staticRoot), 'utf8');
   const assets = [...index.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)].map(match => match[1]);
@@ -35,6 +31,48 @@ test('the project worktable sends a brief to the manager and reviews a selected 
       route.fulfill({ contentType:assetTypes[path.split('.').at(-1)], body }));
   }
   await page.route('**/*.woff2', route => route.abort());
+}
+
+test('a staffed office shares the worktable and sends an idle agent to the lounge and door', async t => {
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath:process.env.CHROME_PATH } : { channel:'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL:'https://office.test', viewport:{width:1100,height:700}, reducedMotion:'reduce' });
+  await serveOfficeBuild(page);
+  const now = Date.now();
+  await page.clock.install({time:now});
+  const owner = {id:1, name:'Ada', role:'owner'};
+  const employees = Array.from({length:6}, (_, i) => ({id:i+2, name:'Employee ' + (i+1), role:'employee'}));
+  const job = {id:9, name:'Developer', status:'delivered', createdAt:new Date(now-20000).toISOString(),
+    finishedAt:new Date(now-5000).toISOString(), caller:{kind:'human', id:1}, recipient:{kind:'human',id:1}};
+  await page.route('**/api/state', route => route.fulfill({json:{
+    user:owner, members:[owner,...employees], company:{id:1,name:'Office'}, project:{id:2,name:'Office'},
+    tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}, agents:[], agentJobs:[job]
+  }}));
+  await page.route('**/api/profile', route => route.fulfill({json:{required:false,card:{}}}));
+  await page.goto('/');
+  const robot = page.locator('[data-agent-job="9"]');
+  await robot.and(page.locator('[data-agent-phase="idle"]')).waitFor();
+  assert.equal(await page.locator('[data-desk-kind="employee"]').count(),6);
+  await page.getByRole('button',{name:'Shared agent desk',exact:true}).waitFor();
+  await page.clock.fastForward(65000);
+  await robot.and(page.locator('[data-activity="charging"]')).waitFor();
+  await mkdir(screenshotDir,{recursive:true});
+  await page.screenshot({path:join(screenshotDir,'office-lounge.png')});
+  await page.clock.fastForward(30000);
+  await robot.and(page.locator('[data-activity="water"]')).waitFor();
+  await page.clock.fastForward(210000);
+  await robot.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Shared worktable',exact:true}).click();
+  await page.getByRole('button',{name:'Project roster',exact:true}).waitFor();
+});
+
+test('the project worktable sends a brief to the manager and reviews a selected GitHub repository', async t => {
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL:'https://office.test' });
+  await serveOfficeBuild(page);
   const owner = { id:1, name:ownerName, role:'owner' };
   let result;
   let delegatedJobs = [];
@@ -154,18 +192,18 @@ test('a new owner resumes company setup after signing in again', async t => {
     'Full name': ownerName, Email: email, Password: password });
   await form.locator('[type="submit"]').click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('heading', { name: 'Company setup' }).waitFor();
+  await dialog.getByRole('heading', { name: `Welcome, ${ownerName}. Create your avatar` }).waitFor();
   await dialog.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   const login = page.locator('form[data-form="login"]');
   await login.locator('[autocomplete="username"]').fill(email);
   await login.locator('[type="password"]').fill(password);
   await login.locator('[type="submit"]').click();
-  await dialog.getByRole('heading', { name: 'Company setup' }).waitFor();
+  await dialog.getByRole('heading', { name: `Welcome, ${ownerName}. Create your avatar` }).waitFor();
   await dialog.locator('#dialog-language-select').selectOption('tr');
-  await dialog.getByRole('heading', { name: 'Şirket kurulumu' }).waitFor();
+  await dialog.getByRole('heading', { name: `Hoş geldin ${ownerName}. Avatarını oluştur` }).waitFor();
   await page.reload();
-  await dialog.getByRole('heading', { name: 'Şirket kurulumu' }).waitFor();
+  await dialog.getByRole('heading', { name: `Hoş geldin ${ownerName}. Avatarını oluştur` }).waitFor();
   assert.equal(await page.locator('.office-panel [data-desk]').count(), 0);
 });
 
@@ -374,7 +412,7 @@ test('the owner and employee share the office layout and follow tasks at their d
     return [rect.x, rect.y, rect.width, rect.height];
   }), await owner.evaluate(() => [0, 0, innerWidth, innerHeight]));
   assert.equal(await owner.locator('.sidebar, .topbar, .team-panel, .task-list').count(), 0);
-  await office.and(owner.locator('[data-desk-count="1"]')).waitFor();
+  await office.and(owner.locator('[data-seat-count="1"]')).waitFor();
   assert.equal(await office.locator('[data-desk]').count(), 1);
   await office.getByRole('button', { name: 'Shared worktable', exact: true }).click();
   const board = owner.getByRole('navigation', { name: 'Shared worktable' });
@@ -399,9 +437,9 @@ test('the owner and employee share the office layout and follow tasks at their d
 
   await addEmployee(owner, employeeName, employeeUser, password);
   const ownerDialog = owner.getByRole('dialog');
-  await office.and(owner.locator('[data-desk-count="2"]')).waitFor();
+  await office.and(owner.locator('[data-seat-count="2"]')).waitFor();
   assert.equal(await office.locator('[data-desk]').count(), 2);
-  const canvas = office.getByRole('img', { name: /1 blue employee desk/ });
+  const canvas = office.getByRole('img', { name: /One employee has a seat/ });
   assert.ok(await owner.evaluate(() => window.avatarDrawCalls > 0), 'WebGL must draw the 3D avatar geometry');
   await owner.mouse.move(4, 4);
   const resting = await canvas.evaluate(element => element.toDataURL());
@@ -438,7 +476,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await login.getByRole('button', { name: 'Oturum aç', exact: true }).click();
   await employeeDesk(employee).waitFor();
   const employeeOffice = employee.locator('.office-panel');
-  await employeeOffice.and(employee.locator('[data-desk-count="2"]')).waitFor();
+  await employeeOffice.and(employee.locator('[data-seat-count="2"]')).waitFor();
   let settings = await openPersonalSettings(employee, 'tr');
   await settings.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
   await settings.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
@@ -447,7 +485,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.equal(await settings.getByRole('combobox', { name: 'Dil', exact: true }).inputValue(), 'tr');
   await settings.getByRole('button', { name: 'Kapat', exact: true }).click();
   await employee.keyboard.press('Escape');
-  await employeeOffice.getByRole('img', { name: /1 mavi çalışan masası/ }).waitFor();
+  await employeeOffice.getByRole('img', { name: /1 çalışan için oturma yeri/ }).waitFor();
   assert.match(await employeeDesk(employee).getAttribute('aria-label'), new RegExp(projectName));
   assert.equal(await employee.getByRole('main').getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
 
@@ -467,7 +505,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
   await showOffice(owner);
   const ownerTable = office.getByRole('button', { name: 'Company owner desk', exact: true });
-  const layout = ownerDialog.getByRole('combobox', { name: 'Manager desks', exact: true });
+  const layout = ownerDialog.getByRole('combobox', { name: 'Weekly manager seats', exact: true });
   await employeeDesk(owner).click();
   assert.equal(await employeeDesk(owner).getAttribute('aria-pressed'), 'true');
   await ownerTable.click();
@@ -563,8 +601,8 @@ test('the owner and employee share the office layout and follow tasks at their d
   for (const [index, name] of team.entries()) {
     await addEmployee(owner, name, 'employee' + index + '_' + suffix + '@example.org', password);
     const employeeCount = index + 2;
-    await office.getByRole('img', { name: new RegExp(employeeCount + ' blue employee desks') }).waitFor();
-    await office.and(owner.locator(`[data-desk-count="${employeeCount + 1}"]`)).waitFor();
+    await office.getByRole('img', { name: new RegExp(employeeCount + ' employees have seats') }).waitFor();
+    await office.and(owner.locator(`[data-seat-count="${employeeCount + 1}"]`)).waitFor();
   }
 
   await ownerTable.click();
@@ -573,16 +611,16 @@ test('the owner and employee share the office layout and follow tasks at their d
     const total = 7 + managerDesks;
     await owner.bringToFront();
     await layout.selectOption(String(managerDesks));
-    await office.and(owner.locator(`[data-desk-count="${total}"]`)).waitFor();
+    await office.and(owner.locator(`[data-seat-count="${total}"]`)).waitFor();
     assert.equal(await office.locator('[data-desk]').count(), total);
     await employee.bringToFront();
-    await employeeOffice.and(employee.locator(`[data-desk-count="${total}"]`)).waitFor();
+    await employeeOffice.and(employee.locator(`[data-seat-count="${total}"]`)).waitFor();
     assert.equal(await employeeOffice.locator('[data-desk]').count(), total);
-    assert.equal(await employeeOffice.getByRole('button', { name: /Haftalık yönetici masası.*Boş/ }).count(), managerDesks);
-    assert.equal(await employeeOffice.getByRole('combobox', { name: 'Yönetici masaları', exact: true }).count(), 0);
+    assert.equal(await employeeOffice.getByRole('button', { name: /Haftalık yönetici koltuğu.*Boş/ }).count(), managerDesks);
+    assert.equal(await employeeOffice.getByRole('combobox', { name: 'Haftalık yönetici koltukları', exact: true }).count(), 0);
     if (managerDesks === 2) {
       await employee.reload();
-      await employeeOffice.and(employee.locator('[data-desk-count="9"]')).waitFor();
+      await employeeOffice.and(employee.locator('[data-seat-count="9"]')).waitFor();
       assert.equal(await employee.getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
       await owner.bringToFront();
       await owner.reload();
@@ -789,7 +827,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.getByText('Özet yardımcısı', { exact: true }).waitFor();
   await employee.getByRole('listitem').filter({ hasText:'Özet yardımcısı' }).getByText(/Bekliyor/).waitFor();
   await showOffice(employee);
-  await employeeOffice.and(employee.locator('[data-desk-count="7"]')).waitFor();
+  await employeeOffice.and(employee.locator('[data-seat-count="7"]')).waitFor();
   await employeeAgentDesk.waitFor();
   assert.equal(await employeeOffice.getByRole('button', { name: /Özet yardımcısı/ }).count(), 0);
   await openBoard(employee);

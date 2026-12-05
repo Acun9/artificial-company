@@ -197,9 +197,9 @@ function taskPanel() {
 
 function officePanel() {
   const { members, managerDeskCount, agents = [] } = state;
-  const deskCount = officeDesks(members, managerDeskCount, profile?.card || agentJobsView.length ? [] : agents).length;
+  const seatCount = officeDesks(members, managerDeskCount, profile?.card || agentJobsView.length ? [] : agents).length;
   const appearance = state.weeklyAppearance;
-  return `<main class="office-panel" aria-label="${t.pages.office}" data-desk-count="${deskCount}">
+  return `<main class="office-panel" aria-label="${t.pages.office}" data-seat-count="${seatCount}">
     <div class="office-stage" data-office-preset="${html(appearance.preset)}"><div class="office-canvas"></div></div>
   </main>`;
 }
@@ -516,7 +516,7 @@ function profileDialog(edit) {
 function renderEmptyOffice() {
   releaseScene();
   document.title = t.companySetup + ' · Artificial Company';
-  root.innerHTML = `<main class="office-panel" aria-label="${t.pages.office}" data-desk-count="0">
+  root.innerHTML = `<main class="office-panel" aria-label="${t.pages.office}" data-seat-count="0">
     <div class="office-stage"><div class="office-canvas"></div></div>
     <nav class="setup-controls" aria-label="${t.personalSettings}">${profile?.required ? button('edit-profile', t.profile.edit, '', 'secondary') : ''}
     ${button('company-setup', t.personalSettings, '', 'secondary')}

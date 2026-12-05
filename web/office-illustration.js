@@ -1,4 +1,4 @@
-import { sharedAgentDesk, sharedTable } from './office-layout.mjs';
+import { agentDoor, employeeDesks, rosterSeat, sharedAgentSeat, chargingDock, waterDispenser, sharedAgentDesk, sharedTable } from './office-layout.mjs';
 
 // Coordinates are in room units. Both renderers share this orthographic camera.
 const angle = Math.PI * 0.16;
@@ -36,7 +36,7 @@ const seatingThemes = {
     seam:'#bea9c3', rug:['#918aa4','#beb3c3'] },
 };
 
-export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0, setupOffice = false, modernOffice = false, animationTime = 0) {
+export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0, setupOffice = false, animationTime = 0) {
   const seating = seatingThemes[preset] || seatingThemes.classic;
   ctx.save();
   ctx.translate(frame.ox, frame.oy);
@@ -203,17 +203,6 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
       else edge([xx+.232,y+h*.74,zz+.009],[xx+.232,y+h*.74,zz+.065],'#ddd0a5',.013);
     }
   }
-  function shelves() {
-    box(.10,.035,2.20,.50,.105,2.07,darkWood);
-    box(.08,.13,2.20,.079,1.65,2.07,['#9d785b','#a98260','#9a7658']);
-    for(const z of [2.20,4.19]) box(.10,.12,z,.46,1.70,.078,darkWood);
-    for(const y of [.16,.74,1.31,1.77]) box(.10,y,2.20,.50,.065,2.07,oak);
-    books(.29,.226,2.37,8,false,2);books(.29,.81,3.18,9,false,5);
-    books(.29,1.376,2.38,6,false,3);
-    box(.23,.225,3.34,.32,.285,.53,['#c7b591','#b8a786','#ac997a']);
-    cylinder(.38,.805,2.70,.13,.26,'#adbb9a','#809780',.095);
-    plant(.35,1.835,3.78,.50,6,true);
-  }
   function cabinet() {
     const x=2.2,z=.25;
     box(x+.04,.015,z+.03,3.03,.1,.59,darkWood);
@@ -291,21 +280,6 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
       box(x, y + index * .038, z, .33, .035, .24, ['#f0d7a0', '#c49158', '#a46d3f']);
     }
   }
-  function agentDesk(desk) {
-    const { x, z, facesAisle } = desk;
-    const tabletop = ['#89b5a0', '#669584', '#4c7465'];
-    shadow(x, z, .30, .34, .15);
-    for (const end of [-.31, .26]) box(x - .15, .01, z + end, .30, .61, .06, steel);
-    box(x - .245, .60, z - .40, .49, .09, .80, tabletop);
-    cylinder(x, .69, z, .16, .075, '#a5b6a8', '#677a74');
-    box(x - .135, .76, z - .22, .27, .38, .44, ['#d6e4d7', '#96aca7', '#6f8984']);
-    const faceX = x + (facesAisle ? .137 : -.137);
-    wallPane(faceX, .834, z - .17, .34, .23, false, (w, h) => {
-      rect(0, 0, w, h, '#304d4e');
-      rect(w * .21, h * .40, .045, .04, '#aee6cc');
-      rect(w * .65, h * .40, .045, .04, '#aee6cc');
-    });
-  }
   function agentStation(station) {
     const { x, z } = station;
     const tick = station.job.status === 'running' ? Math.floor(animationTime / 200) : 0;
@@ -370,14 +344,14 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
   for(let i=0;i<3;i++) windowUnit(1.14+i*2.1,1.86,i*16+9);
   poster(8.26,2.12,.065,.68,.89,true,0);
   poster(9.14,2.07,.065,.51,.69,true,1);
-  if (setupOffice || modernOffice) {
-    wallPane(.09, 2.12, 3.45, 1.14, 2.12, false, (width, height) => {
+  {
+    wallPane(.09, 2.12, agentDoor.z - .57, 1.14, 2.12, false, (width, height) => {
       rect(0, 0, width, height, trim[1]);
       rect(.06, .06, width - .12, height - .06, '#ab805b');
       rect(.16, .17, width - .32, .62, '#b7d2c8');
       rect(.84, 1.05, .15, .045, brass[0]);
     });
-  } else poster(.06,2.20,5.12,.95,1.22,false,0);
+  }
   rug(7.27,1.03,3.05,1.78,...seating.rug);
   rug(7.80,4.09,2.75,2.34,'#bb9170','#d9ba94');
 
@@ -398,9 +372,8 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
     ctx.restore();
     taskFiles(x - .25, height, z, waitingFiles);
   });
-  if (!setupOffice && !modernOffice && !desks.some(desk => desk.kind === 'agent')) add(.42,3.28,shelves);
   add(3.71,.60,cabinet);
-  if (!setupOffice && !modernOffice) add(sharedAgentDesk.x, sharedAgentDesk.z, () => {
+  if (!setupOffice) add(sharedAgentDesk.x, sharedAgentDesk.z, () => {
     const { x, z, height, width, depth } = sharedAgentDesk;
     const left = x - width / 2, back = z - depth / 2;
     const tabletop = ['#89b5a0', '#669584', '#4c7465'];
@@ -429,25 +402,51 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
   add(7.72,4.03,()=>glass(7.73,3.54,.048,.88));
   add(10.52,3.90,()=>plant(10.52,.012,3.90,.78,9));
   add(.61,6.18,()=>plant(.61,.012,6.18,1.00,13,true));
+  if (!setupOffice) {
+    for (const seat of [rosterSeat, sharedAgentSeat]) add(seat.x, seat.z, () => chair(seat.x, seat.z));
+    for (const seat of employeeDesks) {
+      if (desks.some(desk => desk.kind === 'employee' && desk.x === seat.x && desk.z === seat.z)) continue;
+      add(seat.x, seat.z + .25, () => {
+        chair(seat.x, seat.z - .41);
+        desktop({ ...seat, kind:'employee' });
+      });
+    }
+    add(chargingDock.x, chargingDock.z, () => {
+      const { x,z } = chargingDock;
+      box(x-.24,.01,z-.30,.48,.10,.42,steel);
+      box(x-.22,.11,z-.30,.44,.36,.10,steel);
+      box(x-.15,.33,z-.19,.30,.065,.02,['#91ecc4','#63b391','#63b391']);
+    });
+    add(waterDispenser.x, waterDispenser.z, () => {
+      const x = waterDispenser.x, z = waterDispenser.z - .32;
+      box(x-.18,.02,z-.15,.36,.58,.30,porcelain);
+      cylinder(x,.60,z,.14,.25,'#bce6ec','#83b8cd');
+      box(x-.08,.43,z+.14,.08,.06,.10,steel);
+    });
+  }
   for(const desk of desks) {
     if (desk.kind === 'station') {
-      add(desk.x, desk.z, () => agentStation(desk));
+      add(desk.x, desk.z, () => {
+        const [cx, cy] = project(desk.x, 0, desk.z);
+        ctx.save();
+        ctx.translate(cx,cy);
+        ctx.scale(desk.scale,desk.scale);
+        agentStation({ ...desk, x:0, z:0 });
+        ctx.restore();
+      });
       continue;
     }
-    if (desk.kind === 'agent') {
-      add(desk.x, desk.z, () => agentDesk(desk));
+    if (desk.shared) {
+      const chairZ = desk.z + (desk.kind === 'manager' ? 1.08 : -.41);
+      add(desk.x, chairZ, () => {
+        chair(desk.x, chairZ, desk.kind === 'manager');
+        if (desk.member && !desk.away) avatar(ctx, desk, project(desk.x, 0, chairZ));
+      });
       continue;
     }
     add(desk.x,desk.z+.25,()=>{
-      const manager = desk.kind === 'manager';
-      const chairZ = desk.z + (manager ? 1.08 : -.41);
+      const chairZ = desk.z - .41;
       shadow(desk.x+.07,desk.z+.41,desk.kind==='owner'?.98:.82,.22,.13);
-      if (manager) {
-        desktop(desk);
-        chair(desk.x,chairZ,true);
-        if (desk.member) avatar(ctx,desk,project(desk.x,0,chairZ));
-        return;
-      }
       chair(desk.x,chairZ);
       if (!desk.away) avatar(ctx,desk,project(desk.x,0,chairZ));
       desktop(desk);
