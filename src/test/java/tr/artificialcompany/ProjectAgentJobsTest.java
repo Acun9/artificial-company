@@ -241,11 +241,21 @@ class ProjectAgentJobsTest {
             assertEquals("delivered", jobs.work(project, manager.id()).job().status());
             var seatManager = jobs.requestManagerBrief(human, "Seat the team");
             jobs.start(project, seatManager.id());
-            var otherManager = jobs.requestManagerBrief(accessFor(db, siblingProject), "Seat another team");
+            var siblingOwner = accessFor(db, siblingProject);
+            var otherManager = jobs.requestManagerBrief(siblingOwner, "Seat another team");
             jobs.start(siblingProject, otherManager.id());
             jobs.seatWorker(project, seatManager.id(), human.user().id(), null, null);
             jobs.seatWorker(project, seatManager.id(), null, "Mira", null);
-            jobs.seatWorker(siblingProject, otherManager.id(), null, "Deniz", null);
+            var seating = jobs.requestManagerBrief(siblingOwner, "Seat a new human worker named Deniz");
+            var seatReplies = new ArrayDeque<>(List.of(
+                    "{\"action\":\"seat_worker\",\"name\":\"Deniz\"}",
+                    "{\"action\":\"deliver\",\"answer\":\"Deniz is seated.\"}"));
+            new ProjectAgentExecution(jobs, (workspace, request) ->
+                    new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                            seatReplies.remove(), false, "", false), workspaces).run(siblingProject, seating.id());
+            assertEquals("Deniz is seated.", jobs.work(siblingProject, seating.id()).deliverable());
+            assertEquals(new ProjectAgentJobs.TableSeat(3, "human", "Deniz", null),
+                    jobs.tableSeats(project.companyId()).get(2));
             jobs.seatWorker(project, seatManager.id(), null, null, developer);
             jobs.seatWorker(project, seatManager.id(), null, null, tester);
             for (int i = 0; i < 3; i++) {
