@@ -1,4 +1,5 @@
 import './office.css';
+import { sharedTableSeats } from './office-layout.mjs';
 import { agentIdlePosition, agentJobFrame, agentJobPresentation, agentWorkplaces, agentDoor, rosterSeat, sharedAgentSeat, seatPosition, loungeVisit, deskTasks, fileTripFrame, helpVisits, officeDesks, projectColor, sharedAgentDesk, sharedTable, visitorPositions } from './office-layout.mjs';
 import { officeFrame, paintOffice, project } from './office-illustration.js';
 import { roleName, t } from './language.js';
@@ -9,11 +10,12 @@ const agentTravelMs = 3600;
 
 export function mountOffice(container, members, studio, {
   managerDeskCount = 0, project: currentProject, tasks = [], user, helpRequests = [], agents = [], weeklyRoles = [],
-  weeklyRanking = [],
+  weeklyRanking = [], tableSeats = [],
   weeklyAppearance, pinnedDeskId, fileTrips = new Map(), agentJobsView = [], agentIdleMs = 5 * 60_000, workFiles = [], setupOffice = false,
   modernOffice = false, arrivingAt,
 } = {}) {
   const desks = officeDesks(members, managerDeskCount, modernOffice ? [] : agents, weeklyRoles, weeklyRanking);
+  const seatedMemberIds = new Set(tableSeats.map(seat => seat.memberId).filter(id => id != null));
   const agentPlaces = agentWorkplaces(agentJobsView, agentTravelMs, agentIdleMs);
   const weeklyReviewer = weeklyRoles.some(role => role.memberId === user?.id);
   const visits = helpVisits(desks, helpRequests);
@@ -90,7 +92,7 @@ export function mountOffice(container, members, studio, {
     stage.dataset.waitingFiles = String(Math.max(0, waitingFiles));
     const stations = agentFrames.filter(({ agentFrame }) => agentFrame.kind === 'station');
     paintOffice(context, frame, [...desks, ...stations], (ctx, desk, foot) => {
-      if (visits.has(desk.member.id)) return;
+      if (seatedMemberIds.has(desk.member.id) || visits.has(desk.member.id)) return;
       if (!moving.has(desk.member.id)) studio.draw(ctx, desk, foot, variations.get(desk.member.id), desk === inspected);
       visitors.get(desk.member.id)?.forEach(visitor => {
         if (moving.has(visitor.member.id)) return;
@@ -98,7 +100,7 @@ export function mountOffice(container, members, studio, {
         const foot = project(x, 0, z);
         studio.draw(ctx, visitor, foot, variations.get(visitor.member.id), visitor === inspected);
       });
-    }, weeklyAppearance?.preset, Math.max(0, waitingFiles), setupOffice, reducedMotion ? 0 : Date.now());
+    }, weeklyAppearance?.preset, Math.max(0, waitingFiles), setupOffice, reducedMotion ? 0 : Date.now(), tableSeats);
     context.save();
     context.translate(frame.ox, frame.oy);
     context.scale(frame.scale, frame.scale);
@@ -278,6 +280,15 @@ export function mountOffice(container, members, studio, {
     stage.append(label);
     place.label = label;
   }
+  const seatedWorkers = tableSeats.map(worker => {
+    const label = document.createElement('span');
+    label.className = 'avatar-name';
+    label.style.bottom = 'auto';
+    label.dataset.tableSeat = worker.seat;
+    label.textContent = worker.name;
+    stage.append(label);
+    return { label, position:sharedTableSeats[worker.seat - 1] };
+  });
   if (pinned) {
     caption.classList.add('pinned');
     inspect(pinned);
@@ -307,6 +318,11 @@ export function mountOffice(container, members, studio, {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     frame = officeFrame(width,height);
+    for (const { label, position } of seatedWorkers) {
+      const [x, y] = project(position.x, 1.23, position.z);
+      label.style.left = frame.ox + x * frame.scale + 'px';
+      label.style.top = frame.oy + y * frame.scale + 'px';
+    }
     if (agentDeskControl) {
       const [x, y] = project(sharedAgentDesk.x, sharedAgentDesk.height, sharedAgentDesk.z);
       agentDeskControl.style.left = frame.ox + x * frame.scale + 'px';

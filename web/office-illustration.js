@@ -36,7 +36,7 @@ const seatingThemes = {
     seam:'#bea9c3', rug:['#918aa4','#beb3c3'] },
 };
 
-export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0, setupOffice = false, animationTime = 0) {
+export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0, setupOffice = false, animationTime = 0, tableSeats = []) {
   const seating = seatingThemes[preset] || seatingThemes.classic;
   ctx.save();
   ctx.translate(frame.ox, frame.oy);
@@ -403,7 +403,21 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
   add(10.52,3.90,()=>plant(10.52,.012,3.90,.78,9));
   add(.61,6.18,()=>plant(.61,.012,6.18,1.00,13,true));
   if (!setupOffice) {
-    for (const seat of sharedTableSeats) add(seat.x, seat.z, () => chair(seat.x, seat.z, seat.facingBack));
+    sharedTableSeats.forEach(({ x, z, facingBack }, index) => {
+      const occupant = tableSeats.find(worker => worker.seat === index + 1);
+      add(x, z, () => {
+        chair(x, z, facingBack);
+        if (!occupant) return;
+        if (occupant.kind === 'agent') {
+          box(x-.16,.49,z-.12,.32,.34,.24,steel);
+          box(x-.19,.84,z-.14,.38,.23,.28,porcelain);
+          box(x-.13,.91,z+.14,.26,.07,.02,steel);
+        } else {
+          cylinder(x,.49,z,.17,.37,'#628e87','#46756e');
+          cylinder(x,.85,z,.12,.22,'#e3b994','#c99975');
+        }
+      });
+    });
     for (const seat of employeeDesks) {
       if (desks.some(desk => desk.kind === 'employee' && desk.x === seat.x && desk.z === seat.z)) continue;
       add(seat.x, seat.z + .25, () => {

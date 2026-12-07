@@ -76,22 +76,31 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   const owner = { id:1, name:ownerName, role:'owner' };
   let result;
   let delegatedJobs = [];
+  let tableSeats = [];
   await page.route('**/api/state', route => route.fulfill({ json:{
     user:owner, members:[owner], company:{ id:5, name:'Office' }, project:{ id:8, name:projectName },
     managerDeskCount:0, tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{ preset:'classic' },
-    agents:[{ id:7, name:'Roster entry' }], agentJobs:result ? [result.job, ...delegatedJobs] : [],
+    agents:[{ id:7, name:'Roster entry' }], agentJobs:result ? [result.job, ...delegatedJobs] : [], tableSeats,
   } }));
   await page.route('**/api/profile', route => route.fulfill({ json:{ required:false, card:{} } }));
   await page.route('**/api/company/projects/8/roster', route => route.fulfill({
     json:{ roles:[{ role:'manager', model:'Manager model' }] },
   }));
   await page.route('**/api/company/projects/8/jobs', async route => {
+    if (route.request().postDataJSON().brief === 'Seat a new human worker named "Deniz"') {
+      tableSeats = [{ seat:1, kind:'human', name:'Deniz' }];
+      await route.fulfill({ json:{ id:18 } });
+      return;
+    }
     assert.deepEqual(route.request().postDataJSON(), { brief:'Prepare a concise welcome guide.' });
     result = { job:{ id:9, name:'Manager model', rosterRole:'manager', status:'running',
       caller:{ kind:'human', id:1 }, createdAt:new Date().toISOString() } };
     await route.fulfill({ json:{ id:9 } });
   });
   await page.route('**/api/company/projects/8/jobs/9', route => route.fulfill({ json:result }));
+  await page.route('**/api/company/projects/8/jobs/18', route => route.fulfill({
+    json:{ job:{ id:18, status:'delivered' }, deliverable:'Deniz is seated.' },
+  }));
   await page.route('**/api/company/projects/8/jobs/10/detail', route => route.fulfill({
     json:{ instruction:'Check whether the current file appends the final group.', expectedDelivery:'finding_verification',
       deliverable:delegatedJobs[0]?.status === 'delivered' ? 'The current file appends the final group.' : null },
@@ -124,6 +133,15 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   await page.getByRole('button', { name:'Shared worktable', exact:true }).click();
   await page.getByRole('button', { name:'Project agent jobs' }).click();
   const jobs = page.getByRole('dialog');
+  await jobs.getByLabel('Worker for the shared table').selectOption('human');
+  await jobs.getByLabel('New human worker', { exact:true }).fill('Deniz');
+  await jobs.getByRole('button', { name:'Ask manager to seat worker' }).click();
+  await jobs.getByText('Deniz is seated.', { exact:true }).waitFor();
+  await jobs.getByRole('button', { name:'Close', exact:true }).click();
+  await page.getByRole('button', { name:'Close board' }).click();
+  await page.locator('[data-table-seat="1"]').filter({ hasText:'Deniz' }).waitFor();
+  await page.getByRole('button', { name:'Shared worktable', exact:true }).click();
+  await page.getByRole('button', { name:'Project agent jobs' }).click();
   await jobs.getByText('Manager model', { exact:true }).waitFor();
   await jobs.getByLabel('Project brief').fill('Prepare a concise welcome guide.');
   await jobs.getByRole('button', { name:'Send to manager' }).click();

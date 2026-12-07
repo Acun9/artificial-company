@@ -381,7 +381,17 @@ function projectJobsDialog(details) {
           <textarea name="brief" rows="4" maxlength="8000" required></textarea></label>
           ${formMessage()}<div class="modal-footer">${submit(t.jobSend)}</div></form>`
         : `<p class="muted">${t.jobManagerMissing}</p>`}
-      ${manager ? `<section data-review-repositories>${repositoryReviewForm(details.repositories)}</section>` : ''}
+      ${manager ? `<form class="form-stack" data-form="seat-worker">
+        <label class="field"><span>${t.tableWorker}</span><select name="worker" required>
+          <option value=""></option>
+          ${(details.seatMembers ?? state.members).map(m => `<option value="member-${Number(m.id)}">${html(m.name)}</option>`).join('')}
+          <option value="human">${t.newTableHuman}</option>
+          ${(details.roles ?? []).filter(r => r.role !== 'manager').map((r, i) =>
+            `<option value="agent-${i}">${html(r.name || r.model)} · ${html(r.role)}</option>`).join('')}
+        </select></label>
+        <label class="field" hidden><span>${t.newTableHuman}</span><input name="workerName" maxlength="100"></label>
+        ${formMessage()}${submit(t.seatWorker, 'secondary')}</form>
+        <section data-review-repositories>${repositoryReviewForm(details.repositories)}</section>` : ''}
       <ul class="team-list" data-project-job-list>${projectJobList(details)}</ul>
       <section data-project-job-result aria-live="polite" ${details.jobId == null ? 'hidden' : ''}>
         <h3>${t.jobResult}</h3>
@@ -1187,6 +1197,11 @@ function changeLanguage(control) {
 
 document.addEventListener('change', async event => {
   const control = event.target;
+  if (control.matches('[data-form="seat-worker"] select[name="worker"]')) {
+    const name = control.form.elements.workerName;
+    name.required = control.value === 'human';
+    name.closest('label').hidden = !name.required;
+  }
   if (control.matches('select[name="rosterProject"]') && activeDialog?.kind === 'project-roster' && !working) {
     const details = activeDialog;
     const projectId = Number(control.value);
@@ -1332,9 +1347,9 @@ document.addEventListener('click', async event => {
   if (target.dataset.action === 'project-jobs' && state?.user.role === 'owner') {
     const projectId = state.project.id;
     try {
-      const { roles } = await api(`company/projects/${projectId}/roster`);
+      const { roles, seatMembers } = await api(`company/projects/${projectId}/roster`);
       if (state?.project.id === projectId && !dialog.open) {
-        openDialog({ kind:'project-jobs', projectId, manager:roles.find(role => role.role === 'manager') }, target);
+        openDialog({ kind:'project-jobs', projectId, roles, seatMembers, manager:roles.find(role => role.role === 'manager') }, target);
       }
     } catch (error) {
       if (error.status === 401) showAuth(true);
@@ -1532,7 +1547,7 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (!state || !activeDialog) return;
-  if (['project-brief', 'repository-review', 'review-follow-up'].includes(kind)
+  if (['project-brief', 'repository-review', 'review-follow-up', 'seat-worker'].includes(kind)
       && activeDialog.kind === 'project-jobs' && state.user.role === 'owner') {
     const details = activeDialog;
     const review = kind === 'repository-review';
@@ -1540,11 +1555,21 @@ document.addEventListener('submit', async event => {
     const jobsPath = `company/projects/${details.projectId}/jobs`;
     const path = followUp ? `${jobsPath}/${data.reviewId}/follow-up`
       : review ? `${jobsPath}/repository-review` : jobsPath;
+    let brief = data.brief;
+    if (kind === 'seat-worker') {
+      if (data.worker.startsWith('member-')) brief = 'Seat the existing company member with memberId ' + Number(data.worker.slice(7));
+      else if (data.worker === 'human') brief = 'Seat a new human worker named ' + JSON.stringify(data.workerName.trim());
+      else {
+        const agent = details.roles.filter(r => r.role !== 'manager')[Number(data.worker.slice(6))];
+        brief = 'Seat the roster agent in slot ' + agent.role + ':' + agent.position;
+      }
+    }
     const body = followUp ? { findingIndex:Number(data.findingIndex) }
-      : review ? { repositoryId:Number(data.repositoryId) } : { brief:data.brief };
+      : review ? { repositoryId:Number(data.repositoryId) } : { brief };
     mutate(path, body, async result => {
       if (activeDialog === details) {
         form.reset();
+        if (kind === 'seat-worker') form.elements.worker.dispatchEvent(new Event('change', { bubbles:true }));
         details.jobId = result.id;
         details.result = undefined;
         dialog.querySelector('[data-project-job-result]').hidden = true;

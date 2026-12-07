@@ -24,8 +24,8 @@ class CompanyProjects {
     }
 
     record NewProject(String name) {}
-    record AgentRole(String role, String model, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String name) {}
-    record Roster(List<AgentRole> roles) {}
+    record AgentRole(String role, String model, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String name, Integer position) {}
+    record Roster(List<AgentRole> roles, List<Named> seatMembers) {}
 
     @GetMapping
     List<Named> list(HttpSession session) {
@@ -48,10 +48,12 @@ class CompanyProjects {
         var scope = ownerScope(session);
         requireProject(scope, projectId, false);
         return new Roster(db.query("""
-                SELECT role, model, agent_name FROM ac_project_agent_role
+                SELECT role, model, agent_name, position FROM ac_project_agent_role
                 WHERE company_id = ? AND project_id = ? ORDER BY role, position
-                """, (row, index) -> new AgentRole(row.getString("role"), row.getString("model"), row.getString("agent_name")),
-                scope.company().id(), projectId));
+                """, (row, index) -> new AgentRole(row.getString("role"), row.getString("model"), row.getString("agent_name"), row.getInt("position")),
+                scope.company().id(), projectId), db.query(
+                "SELECT id, name FROM ac_member WHERE company_id = ? ORDER BY name, id",
+                (row, index) -> new Named(row.getLong("id"), row.getString("name")), scope.company().id()));
     }
 
     @Transactional
@@ -66,7 +68,7 @@ class CompanyProjects {
             throw ApiFailure.invalid("roster.roles");
         }
         var roles = input.roles().stream().map(item -> new AgentRole(item.role(),
-                OfficeFields.text(item.model(), "model", 100, true), null)).toList();
+                OfficeFields.text(item.model(), "model", 100, true), null, null)).toList();
         db.update("DELETE FROM ac_project_agent_role WHERE company_id = ? AND project_id = ? AND agent_name IS NULL", scope.company().id(), projectId);
         for (int position = 0; position < roles.size(); position++) {
             var role = roles.get(position);

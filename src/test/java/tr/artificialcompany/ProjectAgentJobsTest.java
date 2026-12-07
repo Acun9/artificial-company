@@ -239,6 +239,29 @@ class ProjectAgentJobsTest {
             assertEquals("interrupted", jobs.work(project, abandoned.id()).failure());
             assertEquals("interrupted", jobs.work(project, abandonedChild.id()).failure());
             assertEquals("delivered", jobs.work(project, manager.id()).job().status());
+            var seatManager = jobs.requestManagerBrief(human, "Seat the team");
+            jobs.start(project, seatManager.id());
+            var otherManager = jobs.requestManagerBrief(accessFor(db, siblingProject), "Seat another team");
+            jobs.start(siblingProject, otherManager.id());
+            jobs.seatWorker(project, seatManager.id(), human.user().id(), null, null);
+            jobs.seatWorker(project, seatManager.id(), null, "Mira", null);
+            jobs.seatWorker(siblingProject, otherManager.id(), null, "Deniz", null);
+            jobs.seatWorker(project, seatManager.id(), null, null, developer);
+            jobs.seatWorker(project, seatManager.id(), null, null, tester);
+            for (int i = 0; i < 3; i++) {
+                var slot = new RosterRole("developer", i);
+                addRoster(db, siblingProject, slot, "model-" + i);
+                jobs.seatWorker(siblingProject, otherManager.id(), null, null, slot);
+            }
+            var full = jobs.tableSeats(project.companyId());
+            assertEquals(8, full.size());
+            assertEquals(3, full.stream().filter(seat -> seat.kind().equals("human")).count());
+            assertThrows(ApiFailure.class, () -> jobs.seatWorker(project, seatManager.id(), null, "Ninth", null));
+            var extra = new RosterRole("tester", 3);
+            addRoster(db, siblingProject, extra, "extra-model");
+            assertThrows(ApiFailure.class, () -> jobs.seatWorker(siblingProject, otherManager.id(), null, null, extra));
+            assertEquals(full, jobs.tableSeats(siblingProject.companyId()));
+            assertTrue(jobs.tableSeats(otherProject.companyId()).isEmpty());
         });
     }
 
@@ -256,8 +279,8 @@ class ProjectAgentJobsTest {
     private OfficeAccess.Scope accessFor(JdbcTemplate db, Project project) {
         long id = db.queryForObject("""
                 INSERT INTO ac_member (company_id, project_id, name, username, password_hash, role)
-                VALUES (?, ?, 'Owner', 'owner@example.test', 'unused', 'owner') RETURNING id
-                """, Long.class, project.companyId(), project.projectId());
+                VALUES (?, ?, 'Owner', ?, 'unused', 'owner') RETURNING id
+                """, Long.class, project.companyId(), project.projectId(), "owner-" + project.projectId() + "@example.test");
         return new OfficeAccess(db, false).forUser(id);
     }
 

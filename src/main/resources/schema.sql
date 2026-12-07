@@ -42,6 +42,21 @@ ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS weekly_candidate boolean NOT NULL
 ALTER TABLE ac_member ALTER COLUMN username TYPE varchar(254);
 ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS default_reviewer_id bigint REFERENCES ac_member(id);
 
+CREATE TABLE IF NOT EXISTS ac_company_table_seat (
+    company_id bigint NOT NULL REFERENCES ac_company(id),
+    seat smallint NOT NULL CHECK (seat BETWEEN 1 AND 8),
+    kind varchar(8) NOT NULL CHECK (kind IN ('human', 'agent')),
+    name varchar(100) NOT NULL,
+    member_id bigint REFERENCES ac_member(id),
+    agent_role varchar(16),
+    agent_position integer,
+    agent_project_id bigint,
+    PRIMARY KEY (company_id, seat),
+    UNIQUE (company_id, member_id),
+    UNIQUE (agent_project_id, agent_role, agent_position),
+    FOREIGN KEY (agent_project_id, company_id) REFERENCES ac_project(id, company_id)
+);
+
 CREATE TABLE IF NOT EXISTS ac_project_agent_job (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     company_id bigint NOT NULL,

@@ -33,6 +33,48 @@ class ProjectAgentJobs {
         }
     }
     record RosterRole(String role, int position) {}
+    record TableSeat(int seat, String kind, String name, Long memberId) {}
+
+    List<TableSeat> tableSeats(long companyId) {
+        return db.query("""
+                SELECT s.seat, s.kind, COALESCE(m.name, s.name), s.member_id
+                FROM ac_company_table_seat s
+                LEFT JOIN ac_member m ON m.id = s.member_id
+                WHERE s.company_id = ? ORDER BY s.seat
+                """, (row, index) -> new TableSeat(row.getInt(1), row.getString(2), row.getString(3),
+                row.getObject(4, Long.class)), companyId);
+    }
+
+    @Transactional
+    public void seatWorker(Project project, long managerJobId, Long memberId, String name, RosterRole agent) {
+        lock(project);
+        requireCurrentManager(project, managerJobId);
+        db.queryForObject("SELECT id FROM ac_company WHERE id = ? FOR UPDATE", Long.class, project.companyId());
+        if (agent != null) {
+            String model = rosterModel(project, agent);
+            name = agentNames(project, agent).stream().findFirst().orElse(model);
+        } else if (memberId != null) {
+            name = db.queryForList("SELECT name FROM ac_member WHERE company_id = ? AND id = ?",
+                    String.class, project.companyId(), memberId).stream().findFirst().orElseThrow(ProjectAgentJobs::missing);
+        } else {
+            name = OfficeFields.text(name, "name", 100, true);
+        }
+        int inserted = db.update("""
+                INSERT INTO ac_company_table_seat(company_id, seat, kind, name, member_id, agent_role, agent_position, agent_project_id)
+                SELECT ?, n, ?, ?, ?, ?, ?, ? FROM generate_series(1, 8) n
+                WHERE NOT EXISTS (SELECT 1 FROM ac_company_table_seat WHERE company_id = ? AND seat = n)
+                ORDER BY n LIMIT 1 ON CONFLICT DO NOTHING
+                """, project.companyId(), agent == null ? "human" : "agent", name, memberId,
+                agent == null ? null : agent.role(), agent == null ? null : agent.position(),
+                agent == null ? null : project.projectId(), project.companyId());
+        if (inserted != 1) throw ApiFailure.invalid("roster.roles");
+    }
+
+    private void requireCurrentManager(Project project, long managerJobId) {
+        var manager = requireStatus(project, managerJobId, "running").work();
+        var slot = new RosterRole(manager.job().rosterRole(), manager.job().rosterPosition());
+        if (!"manager".equals(slot.role()) || !manager.model().equals(rosterModel(project, slot))) throw missing();
+    }
     record Display(String name, String pluginName, String pluginIcon, String sourceFile) {
         Display(String name, String pluginName, String pluginIcon) {
             this(name, pluginName, pluginIcon, null);
@@ -162,9 +204,7 @@ class ProjectAgentJobs {
             throw ApiFailure.invalid("roster.roles");
         }
         lock(project);
-        var manager = requireStatus(project, managerJobId, "running").work();
-        var slot = new RosterRole(manager.job().rosterRole(), manager.job().rosterPosition());
-        if (!"manager".equals(slot.role()) || !manager.model().equals(rosterModel(project, slot))) throw missing();
+        requireCurrentManager(project, managerJobId);
         int created = db.update("""
                 INSERT INTO ac_project_agent_role (company_id, project_id, role, position, model, agent_name)
                 SELECT ?, ?, 'developer', GREATEST(COALESCE(MAX(position), 0) + 1, 1000000), ?, ?

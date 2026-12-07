@@ -32,7 +32,7 @@ final class ProjectAgentExecution {
         this.workspaceRoot = workspaceRoot;
     }
 
-    private record Reply(String action, String target, String instructions, String answer, String name, String model) {}
+    private record Reply(String action, String target, String instructions, String answer, String name, String model, Long memberId) {}
 
     void run(Project project, long rootId) {
         try {
@@ -184,6 +184,17 @@ final class ProjectAgentExecution {
             }
             boolean isManager = "manager".equals(work.job().rosterRole());
             Reply reply = parse(result, targets, initialAssignment, isManager);
+            if (reply != null && "seat_worker".equals(reply.action())) {
+                try {
+                    jobs.seatWorker(project, id, reply.memberId(), reply.name(),
+                            reply.target() == null ? null : targets.get(reply.target()));
+                } catch (ApiFailure rejected) {
+                    return fail(project, id, "invalid_response");
+                }
+                receivedFile = "Worker seated at the company table.";
+                initialAssignment = false;
+                continue;
+            }
             if (reply != null && "create_agent".equals(reply.action())) {
                 try {
                     jobs.createDeveloper(project, id, reply.name(), reply.model());
@@ -241,7 +252,12 @@ final class ProjectAgentExecution {
                 Received file (%s characters):
                 %s
                 """.formatted("manager".equals(work.job().rosterRole())
-                        ? "To create a developer: {\"action\":\"create_agent\",\"name\":\"name\",\"model\":\"Codex model\"}" : "", allowed, work.job().rosterRole(), initialAssignment
+                        ? """
+                          To create a developer: {"action":"create_agent","name":"name","model":"Codex model"}.
+                          To seat a worker at the shared company table, use action seat_worker and exactly one selector:
+                          memberId for an existing company member, name for a new human worker, or target for a roster agent.
+                          Use only an explicitly supplied member ID. Never guess an ID.
+                          """ : "", allowed, work.job().rosterRole(), initialAssignment
                         ? "Assign the initial work using delegate or handoff."
                         : "Finish the work, request a child, or pass the work to the next roster agent.",
                         work.input().length(), work.input(), file == null ? 0 : file.length(), file == null ? "" : file);
@@ -252,6 +268,14 @@ final class ProjectAgentExecution {
         try {
             Reply reply = JSON.readValue(result.finalAnswer(), Reply.class);
             if (reply == null || reply.action() == null) return null;
+            if ("seat_worker".equals(reply.action())) {
+                int selectors = (reply.memberId() == null ? 0 : 1) + (reply.name() == null ? 0 : 1)
+                        + (reply.target() == null ? 0 : 1);
+                return isManager && selectors == 1 && reply.model() == null && reply.instructions() == null
+                        && reply.answer() == null && (reply.target() == null || targets.containsKey(reply.target()))
+                        && (reply.name() == null || text(reply.name())) ? reply : null;
+            }
+            if (reply.memberId() != null) return null;
             if ("create_agent".equals(reply.action())) {
                 return isManager && text(reply.name()) && text(reply.model())
                         && reply.target() == null && reply.instructions() == null && reply.answer() == null ? reply : null;
