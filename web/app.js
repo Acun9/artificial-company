@@ -775,9 +775,12 @@ function agentJobSuccessor(job) {
   return job.status === 'handed_off' && state.agentJobs?.find(item => item.id === job.nextJobId);
 }
 
-function agentJobHandoff(job) {
+function relatedAgentTasks(job) {
   const successor = agentJobSuccessor(job);
-  return successor ? button('open-agent-job-successor', `${t.agentJobOpenTask}: ${html(successor.name)}`, 'file', 'secondary') : '';
+  const handoff = successor ? button('open-agent-job-successor', `${t.agentJobOpenTask}: ${html(successor.name)}`, 'file', 'secondary') : '';
+  const children = state.agentJobs.filter(child => child.parentJobId === job.id);
+  return handoff + children.map(child => `<button type="button" class="btn secondary" data-action="open-agent-child"
+    data-child-id="${Number(child.id)}">${t.agentJobSubtask} · ${html(child.name)} · ${html(t.jobStatuses[child.status])}</button>`).join('');
 }
 
 function agentJobActivity({ job, detail, deliveryOpen }) {
@@ -794,7 +797,7 @@ function agentJobActivity({ job, detail, deliveryOpen }) {
       <dt>${html(t.agentJobInstruction)}</dt><dd class="task-description">${html(detail.instruction)}</dd>
       <dt>${html(t.agentJobExpectedDelivery)}</dt><dd>${html(t.agentJobDeliveries[detail.expectedDelivery])}</dd>
     </dl>
-    <div data-agent-task-handoff>${agentJobHandoff(job)}</div>
+    <div data-agent-task-links>${relatedAgentTasks(job)}</div>
     <div data-agent-task-delivery ${job.status === 'delivered' ? '' : 'hidden'}>
       ${deliveryOpen ? `<h3>${html(t.jobResult)}</h3><p class="task-description">${html(detail.deliverable)}</p>`
         : button('open-agent-job-delivery', t.agentJobOpenDelivery, 'file', 'secondary')}
@@ -939,17 +942,17 @@ function applyState(next) {
     const current = sameWorkspace && next.agentJobs?.find(job => job.id === activeDialog.job.id);
     if (!current) closeDialog();
     else {
-      const previousHandoff = dialog.querySelector('[data-agent-task-handoff]');
+      const links = dialog.querySelector('[data-agent-task-links]');
       activeDialog.job = current;
       const status = dialog.querySelector('[data-agent-task-status]');
       const delivery = dialog.querySelector('[data-agent-task-delivery]');
       if (status) status.textContent = t.jobStatuses[current.status] ?? '';
       if (delivery) delivery.hidden = current.status !== 'delivered';
-      if (previousHandoff) {
-        const markup = agentJobHandoff(current);
-        if (previousHandoff.dataset.markup !== markup) {
-          previousHandoff.innerHTML = markup;
-          previousHandoff.dataset.markup = markup;
+      if (links) {
+        const markup = relatedAgentTasks(current);
+        if (links.dataset.markup !== markup) {
+          links.innerHTML = markup;
+          links.dataset.markup = markup;
         }
       }
     }
@@ -1267,11 +1270,15 @@ document.addEventListener('click', async event => {
     if (job) openDialog({ kind:'agent-job-activity', job }, target);
     return;
   }
-  if (['open-agent-job-detail', 'open-agent-job-delivery', 'open-agent-job-successor'].includes(target.dataset.action)
+  if (['open-agent-job-detail', 'open-agent-job-delivery', 'open-agent-job-successor', 'open-agent-child'].includes(target.dataset.action)
       && activeDialog?.kind === 'agent-job-activity') {
     const details = activeDialog;
     const openDelivery = target.dataset.action === 'open-agent-job-delivery';
-    const selected = target.dataset.action === 'open-agent-job-successor' ? agentJobSuccessor(details.job) : details.job;
+    let selected = details.job;
+    if (target.dataset.action === 'open-agent-job-successor') selected = agentJobSuccessor(details.job);
+    if (target.dataset.action === 'open-agent-child') {
+      selected = state.agentJobs.find(job => job.parentJobId === details.job.id && job.id === Number(target.dataset.childId));
+    }
     if (!selected) return;
     const previousId = details.job.id;
     const projectId = state.project.id;

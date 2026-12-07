@@ -28,6 +28,7 @@ const messages = {
     agentJobDetails: 'Task details',
     agentJobOpenDelivery: 'Open delivery',
     agentJobOpenTask: 'Open task',
+    agentJobSubtask: 'Subtask',
     agentJobInstruction: 'Instructions',
     agentJobExpectedDelivery: 'Expected delivery',
     agentJobDeliveries: {
@@ -249,6 +250,7 @@ const messages = {
     agentJobDetails: 'Görev ayrıntısı',
     agentJobOpenDelivery: 'Teslimi aç',
     agentJobOpenTask: 'Görevi aç',
+    agentJobSubtask: 'Alt görev',
     agentJobInstruction: 'Talimat',
     agentJobExpectedDelivery: 'Beklenen teslim',
     agentJobDeliveries: {
