@@ -71,14 +71,15 @@ test('an idle agent roams near the left workspace and exits from its actual posi
   assert.deepEqual(agentJobFrame('exiting', 0, { door, recipient, idle }, 1), { kind:'robot', ...idle, files:0 });
 });
 
-test('four fixed desks surround the shared worktable in two pairs', () => {
+test('four fixed desks form two lower rows below the shared worktable', () => {
   const desks = officeDesks([owner, ...team]);
   const fixed = desks.filter(desk => desk.kind === 'employee' && !desk.shared);
   assert.equal(fixed.length, 4);
   const rows = Map.groupBy(fixed, desk => desk.z);
   assert.deepEqual([...rows.values()].map(row => row.length), [2, 2]);
   const [upper, lower] = [...rows.keys()].sort((a,b) => a-b);
-  assert.ok(upper + .79 < sharedTable.z - .8 && lower > sharedTable.z + .8);
+  assert.ok(upper - .41 > sharedTable.z + sharedTable.radiusZ + .55);
+  assert.ok(lower - .41 > upper + 1.05);
   assert.ok(fixed.every(desk => desk.x > 3 && desk.x < 7));
   assert.equal(desks.filter(desk => desk.kind === 'employee' && desk.shared).length, 2);
 });

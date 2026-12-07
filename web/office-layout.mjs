@@ -1,6 +1,6 @@
 const projectColors = ['#397969', '#a05247', '#775399', '#a46624', '#376b90', '#8d5271'];
 
-export const sharedTable = { x: 5.35, z: 3.56, height: .78, radiusX: 1.35, radiusZ: .29 };
+export const sharedTable = { x: 5.35, z: 2.15, height: .78, radiusX: 1.48, radiusZ: .37 };
 export const sharedAgentDesk = { x: 1.65, z: 3.4, height: .79, width: .99, depth: .55 };
 
 export function fileTripFrame(home, table, progress, files) {
@@ -28,18 +28,18 @@ function robotTripFrame(door, caller, station, progress, files) {
 }
 
 export const agentDoor = { x: .1, z: 3.4 };
-export const sharedAgentSeat = { x: sharedTable.x + 1.53, z: sharedTable.z };
-export const rosterSeat = { x: sharedTable.x - 1.55, z: sharedTable.z };
+export const sharedAgentSeat = { x: sharedTable.x + sharedTable.radiusX + .2, z: sharedTable.z };
+export const rosterSeat = { x: sharedTable.x - sharedTable.radiusX - .2, z: sharedTable.z };
 export const sharedTableSeats = [
   rosterSeat,
   sharedAgentSeat,
   ...[-1, 1].flatMap(side => [-.78, 0, .78].map(offset => ({
     x: sharedTable.x + offset,
-    z: sharedTable.z + side * .55,
+    z: sharedTable.z + side * (sharedTable.radiusZ + .26),
     facingBack: side > 0,
   }))),
 ];
-export const employeeDesks = [1.64, 5.40].flatMap(z => [4.20, 6.50].map(x => ({ x, z })));
+export const employeeDesks = [3.96, 5.74].flatMap(z => [4.20, 6.50].map(x => ({ x, z })));
 
 // Reuse slots once the previous job has left. Old project history cannot push new
 // stations out of the workspace. Keep the middle lane clear for the door and desk.
@@ -190,7 +190,7 @@ export function visitorPositions(desks, visits) {
   for (let z = 1.08; z < 6.6; z += .54) {
     for (let x = 3.05; x < 7.52; x += .55) {
       const byDesk = employeeDesks.some(desk => Math.abs(x - desk.x) < 1.04 && z > desk.z - .28 && z < desk.z + 1.05);
-      const byTable = Math.abs(x - sharedTable.x) < 1.58 && Math.abs(z - sharedTable.z) < .81;
+      const byTable = Math.abs(x - sharedTable.x) < sharedTable.radiusX + .23 && Math.abs(z - sharedTable.z) < sharedTable.radiusZ + .52;
       if (!byDesk && !byTable && seats.every(seat => Math.hypot(x - seat.x, z - seat.z) > .55)) available.push({x,z});
     }
   }
