@@ -1,4 +1,4 @@
-import { agentDoor, employeeDesks, rosterSeat, sharedAgentSeat, chargingDock, waterDispenser, sharedAgentDesk, sharedTable } from './office-layout.mjs';
+import { agentDoor, employeeDesks, sharedTableSeats, chargingDock, waterDispenser, sharedAgentDesk, sharedTable } from './office-layout.mjs';
 
 // Coordinates are in room units. Both renderers share this orthographic camera.
 const angle = Math.PI * 0.16;
@@ -403,7 +403,7 @@ export function paintOffice(ctx, frame, desks, avatar, preset, waitingFiles = 0,
   add(10.52,3.90,()=>plant(10.52,.012,3.90,.78,9));
   add(.61,6.18,()=>plant(.61,.012,6.18,1.00,13,true));
   if (!setupOffice) {
-    for (const seat of [rosterSeat, sharedAgentSeat]) add(seat.x, seat.z, () => chair(seat.x, seat.z));
+    for (const seat of sharedTableSeats) add(seat.x, seat.z, () => chair(seat.x, seat.z, seat.facingBack));
     for (const seat of employeeDesks) {
       if (desks.some(desk => desk.kind === 'employee' && desk.x === seat.x && desk.z === seat.z)) continue;
       add(seat.x, seat.z + .25, () => {

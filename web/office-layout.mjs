@@ -30,6 +30,15 @@ function robotTripFrame(door, caller, station, progress, files) {
 export const agentDoor = { x: .1, z: 3.4 };
 export const sharedAgentSeat = { x: sharedTable.x + 1.53, z: sharedTable.z };
 export const rosterSeat = { x: sharedTable.x - 1.55, z: sharedTable.z };
+export const sharedTableSeats = [
+  rosterSeat,
+  sharedAgentSeat,
+  ...[-1, 1].flatMap(side => [-.78, 0, .78].map(offset => ({
+    x: sharedTable.x + offset,
+    z: sharedTable.z + side * .55,
+    facingBack: side > 0,
+  }))),
+];
 export const employeeDesks = [1.64, 5.40].flatMap(z => [4.20, 6.50].map(x => ({ x, z })));
 
 // Reuse slots once the previous job has left. Old project history cannot push new
