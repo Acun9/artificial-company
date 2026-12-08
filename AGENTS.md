@@ -14,7 +14,7 @@ Get owner approval for new product decisions and clarify conflicts. Keep approve
 
 ## Verify and hand off
 
-Run the affected checks and show what happened in the selected scenario, including any unverified step. Update `DEVIR.md` only when the next session needs a changed task, acceptance criterion, verified result or next step.
+Run the affected checks and show what happened in the selected scenario, including any unverified step. Update `DEVIR.md` only when the next session needs a changed task, acceptance criterion, verified result or next step. When updating the handoff note, replace the old status with the current one.
 
 Once the relevant checks pass, you may commit the agreed work locally. Review `git status --short` and `git diff --cached` in each affected repository before committing.
 
