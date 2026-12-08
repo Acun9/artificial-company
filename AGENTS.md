@@ -12,6 +12,8 @@ Read the relevant topic in the private `PROJE_KARARLARI.md` when a product rule 
 
 Get owner approval for new product decisions and clarify conflicts. Keep approved rules and open questions distinct. When a rule changes, record its date, scope, previous rule and source in the private repository.
 
+Update `PROJE_KARARLARI.md` only when the owner approves a new product decision or an existing decision changes. Write each decision once under the relevant heading. When a decision changes, replace the old wording with the current rule.
+
 ## Verify and hand off
 
 Run the affected checks and show what happened in the selected scenario, including any unverified step. Update `DEVIR.md` only when the next session needs a changed task, acceptance criterion, verified result or next step. When updating the handoff note, replace the old status with the current one.
