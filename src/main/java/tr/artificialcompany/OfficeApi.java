@@ -50,8 +50,8 @@ class OfficeApi {
     }
 
     @GetMapping("/state")
-    State state(HttpServletRequest request) {
-        return tasks.state(userAfterWeeklyRefresh(request));
+    State state(HttpServletRequest request, @RequestParam(required = false) Long agentProjectId) {
+        return tasks.state(userAfterWeeklyRefresh(request), agentProjectId);
     }
 
     @PostMapping("/members")

@@ -84,14 +84,16 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   } }));
   await page.route('**/api/profile', route => route.fulfill({ json:{ required:false, card:{} } }));
   await page.route('**/api/company/projects/8/roster', route => route.fulfill({
-    json:{ roles:[{ role:'manager', model:'Manager model' }] },
+    json:{ roles:[{ role:'manager', model:'Manager model' }, { role:'developer', model:'Worker', position:1 }] },
   }));
+  await page.route('**/api/company/projects/8/jobs/seats', async route => {
+    const {clientKey, ...worker} = route.request().postDataJSON();
+    assert.match(clientKey, /^[a-f0-9-]{36}$/);
+    assert.deepEqual(worker, {name:'Deniz'});
+    tableSeats = [{ seat:1, kind:'human', name:'Deniz' }];
+    await route.fulfill({ json:{ id:18 } });
+  });
   await page.route('**/api/company/projects/8/jobs', async route => {
-    if (route.request().postDataJSON().brief === 'Seat a new human worker named "Deniz"') {
-      tableSeats = [{ seat:1, kind:'human', name:'Deniz' }];
-      await route.fulfill({ json:{ id:18 } });
-      return;
-    }
     assert.deepEqual(route.request().postDataJSON(), { brief:'Prepare a concise welcome guide.' });
     result = { job:{ id:9, name:'Manager model', rosterRole:'manager', status:'running',
       caller:{ kind:'human', id:1 }, createdAt:new Date().toISOString() } };
@@ -113,8 +115,9 @@ test('the project worktable sends a brief to the manager and reviews a selected 
     json:{ repositories:[{ id:34, fullName:'sample/office' }, { id:35, fullName:'sample/tools' }] },
   }));
   await page.route('**/api/company/projects/8/jobs/repository-review', async route => {
-    assert.deepEqual(route.request().postDataJSON(), { repositoryId:35 });
-    result = { job:{ ...result.job, id:11 }, report:{ kind:'repository_review',
+    assert.deepEqual(route.request().postDataJSON(), { repositoryId:35, paths:['src/totals.js:2-15','src/grouping.js'] });
+    result = { job:{ ...result.job, id:11 }, source:{repository:'sample/tools',revision:'abc1234',paths:['src/totals.js:2-15','src/grouping.js']},
+      report:{ kind:'repository_review',
       findings:[{ file:'src/totals.js', summary:'The first item is skipped.' },
         { file:'src/grouping.js', summary:'The last group is omitted. <img src=x>' }] } };
     await route.fulfill({ status:202, json:{ id:11 } });
@@ -196,7 +199,9 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   await jobs.getByText('The welcome guide is ready.', { exact:true }).waitFor({ timeout:10000 });
   await jobs.getByRole('button', { name:'Find GitHub repositories' }).click();
   await jobs.getByLabel('GitHub repository').selectOption({ label:'sample/tools' });
+  await jobs.getByLabel('Files or line ranges').fill('src/totals.js:2-15\nsrc/grouping.js', {timeout:3000});
   await jobs.getByRole('button', { name:'Review repository', exact:true }).click();
+  await jobs.getByText(/sample\/tools @ abc1234/).waitFor({timeout:10000});
   await jobs.getByText('src/totals.js', { exact:true }).waitFor({ timeout:10000 });
   await jobs.getByText('src/totals.js', { exact:true }).locator('..')
     .getByText('The first item is skipped.', { exact:true }).waitFor();
@@ -207,6 +212,41 @@ test('the project worktable sends a brief to the manager and reviews a selected 
     .getByRole('button', { name:'Create follow-up' }).click();
   await jobs.locator('[data-job-output]').getByText(/Result: Not confirmed/).waitFor();
   assert.match(await jobs.locator('[data-job-output]').textContent(), /The current file appends the final group/);
+});
+
+test('a selected reviewer sees a submitted task and sends it back to its author', async t => {
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath:process.env.CHROME_PATH } : { channel:'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({baseURL, reducedMotion:'reduce'});
+  page.setDefaultTimeout(10000);
+  const password = randomUUID();
+  const email = name => name + '+' + password + '@example.org';
+  async function post(path, data) {
+    const response = await page.request.post('/api/' + path, {data});
+    assert.ok(response.ok(), path);
+    return response.json();
+  }
+  await post('register', {company:'Demo', project:'Alpha', name:'Owner', email:email('owner'), password});
+  const can = await post('members', {name:'Can', email:email('can'), password});
+  const ece = await post('members', {name:'Ece', email:email('ece'), password});
+  const task = await post('tasks', {title:'Review the draft', assigneeId:can.id, reviewerId:ece.id, dueDate:'2027-01-01'});
+  await post('login', {email:email('can'), password});
+  await post('tasks/' + task.id + '/submit', {evidence:'Ready for Ece', version:0});
+  await post('login', {email:email('ece'), password});
+  await page.goto('/');
+  await page.getByRole('button', {name:'Shared worktable', exact:true}).click();
+  await page.getByRole('button', {name:/Review the draft/}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Ready for Ece', {exact:true}).waitFor();
+  await dialog.getByRole('button', {name:'Approve', exact:true}).waitFor();
+  await dialog.getByLabel('Review notes').fill('Please add the date');
+  await dialog.getByRole('button', {name:'Request changes'}).click();
+  await dialog.waitFor({state:'hidden'});
+  await post('login', {email:email('can'), password});
+  const updated = await (await page.request.get('/api/tasks/' + task.id)).json();
+  assert.equal(updated.status, 'returned');
+  assert.equal(updated.history.at(-1).actor, 'Ece');
 });
 
 test('a new owner resumes company setup after signing in again', async t => {

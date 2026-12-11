@@ -88,6 +88,47 @@ function browserSession(language) {
   };
 }
 
+test('the selected reviewer and owner can each decide a submission, never the author', async () => {
+  const owner = browserSession(), author = browserSession(), reviewer = browserSession(), peer = browserSession();
+  await owner('POST', '/register', {company:'Studio', project:'Reviews', name:'Ada', password,
+    email:'reviewer_'+unique+'@example.org'});
+  async function member(name, session) {
+    const login = { username:name+'_'+unique, password };
+    const {id} = await owner('POST', '/members', {name, ...login});
+    await session('POST', '/login', login);
+    return id;
+  }
+  const assigneeId = await member('Can', author);
+  const reviewerId = await member('Ece', reviewer);
+  await member('Peer', peer);
+  const create = async reviewerId => '/tasks/' + (await owner('POST','/tasks', {
+    title:'Review me', assigneeId, reviewerId, dueDate:'2027-01-15',
+  })).id;
+  const path = await create(reviewerId);
+  await reviewer('GET', path, undefined, 404);
+  await author('POST', path+'/submit', {version:0,evidence:'Draft'});
+  assert.equal((await reviewer('GET','/state')).tasks[0].status, 'submitted');
+  assert.equal((await reviewer('GET',path)).history.at(-1).note, 'Draft');
+  await peer('GET', path, undefined, 404);
+  const approve = {version:1,decision:'approve',reason:'Ready'};
+  await peer('POST', path+'/review', approve, 403);
+  await author('POST', path+'/review', approve, 403);
+  await reviewer('POST', path+'/review', {version:1,decision:'return',reason:'Revise'});
+  await reviewer('GET', path, undefined, 404);
+  await author('POST', path+'/submit', {version:2,evidence:'Second'});
+  await owner('POST', path+'/review', {...approve,version:3});
+  const history = (await author('GET',path)).history;
+  assert.equal(history[2].actor, 'Ece');
+  assert.equal(history.at(-1).actor, 'Ada');
+  const next = await create(reviewerId);
+  await author('POST', next+'/submit', {version:0,evidence:'Review'});
+  await reviewer('POST', next+'/review', approve);
+  assert.equal((await owner('GET',next)).history.at(-1).actor, 'Ece');
+  const own = await create(assigneeId);
+  await author('POST',own+'/submit',{version:0,evidence:'Own work'});
+  await author('POST',own+'/review',approve,403);
+});
+
 test('only the owner can create projects and the project list stays in the company', async () => {
   const owner = browserSession(), employee = browserSession(), outsider = browserSession();
   const login = { username: 'project_worker_' + unique, password };
@@ -109,8 +150,82 @@ test('only the owner can create projects and the project list stays in the compa
   await outsider('GET', route(projects[0].id), undefined, 404);
   await employee('POST', route(projects[0].id), second, 403);
   await owner('POST', route(projects[0].id), { roles: [{ role: 'unknown', model: 'codex-test' }] }, 400);
-  assert.deepEqual(await owner('GET', route(projects[0].id)), first);
-  assert.deepEqual(await owner('GET', route(projects[1].id)), second);
+  const seatMembers = (await owner('GET', '/state')).members.map(({id, name}) => ({id, name}));
+  assert.deepEqual(seatMembers.map(m => m.name), ['Ada', 'Can']);
+  for (const [i, roster] of [first, second].entries()) {
+    assert.deepEqual(await owner('GET', route(projects[i].id)), {
+      roles: roster.roles.map((role, position) => ({ ...role, position })), seatMembers,
+    });
+  }
+});
+
+test('one owner uses both project managers with separate histories and shared seats', async () => {
+  const owner = browserSession(), employee = browserSession(), outsider = browserSession();
+  const company = { company:'Studio', project:'Alpha', name:'Ada', password };
+  await owner('POST', '/register', { ...company, email:'multi_' + unique + '@example.org' });
+  await outsider('POST', '/register', { ...company, email:'other_' + unique + '@example.org' });
+  const login = { username:'multi_worker_' + unique, password };
+  await owner('POST', '/members', { ...login, name:'Can' });
+  await employee('POST', '/login', login);
+  const a = (await owner('GET', '/state')).project;
+  const b = await owner('POST', '/company/projects', { name:'Beta' });
+  const state = project => '/state?agentProjectId=' + project.id;
+  const jobs = project => '/company/projects/' + project.id + '/jobs';
+  const results = [];
+  for (const project of [b, a]) {
+    await owner('POST', '/company/projects/' + project.id + '/roster', {
+      roles:[{ role:'manager', model:'lead-' + project.name }, { role:'developer', model:'dev' }],
+    });
+    const selected = await owner('GET', state(project));
+    assert.deepEqual(selected.agentProject, project);
+    assert.deepEqual(selected.project, a);
+    assert.deepEqual(selected.agentJobs, []);
+    const path = jobs(project) + '/seats';
+    const request = { clientKey:randomUUID(), name:'Deniz' };
+    const [first, retry] = await Promise.all([owner('POST', path, request), owner('POST', path, request)]);
+    assert.deepEqual(retry, first);
+    await owner('POST', path, { ...request, name:'Another' }, 409);
+    const result = await owner('GET', jobs(project) + '/' + first.id);
+    assert.equal(result.job.name, 'lead-' + project.name);
+    assert.equal(result.job.status, 'delivered');
+    assert.match(result.deliverable, /Deniz/);
+    assert.equal(result.usage.calls, 0);
+    assert.equal((await owner('GET', jobs(project) + '/' + first.id + '/detail')).deliverable, result.deliverable);
+    results.push(first.id);
+  }
+  const alpha = await owner('GET', state(a)), beta = await owner('GET', state(b));
+  assert.deepEqual(alpha.agentJobs.map(j => j.id), [results[1]]);
+  assert.deepEqual(beta.agentJobs.map(j => j.id), [results[0]]);
+  await owner('POST', jobs(b) + '/' + results[0] + '/cancel', {}, 409);
+  await outsider('POST', jobs(b) + '/' + results[0] + '/cancel', {}, 404);
+  await owner('POST', jobs(b) + '/repository-review', {repositoryId:1, paths:['bad.js:9-1']}, 400);
+  assert.equal((await owner('GET', jobs(b) + '/' + results[0])).job.status, 'delivered');
+  assert.equal(alpha.tableSeats.length, 2);
+  assert.deepEqual(alpha.tableSeats, beta.tableSeats);
+  assert.deepEqual((await owner('GET', '/state')).agentJobs, alpha.agentJobs);
+  await owner('GET', jobs(a) + '/' + results[0], undefined, 404);
+  for (const other of [employee, outsider]) {
+    await other('GET', state(b), undefined, 404);
+    await other('GET', jobs(b) + '/' + results[0] + '/detail', undefined, 404);
+    await other('POST', jobs(b) + '/seats', { clientKey:randomUUID(), name:'Wrong' }, 404);
+  }
+  await employee('POST', jobs(a) + '/seats', { clientKey:randomUUID(), name:'Wrong' }, 403);
+  await owner('POST', jobs(a) + '/seats', { clientKey:randomUUID(), name:'Bad', memberId:alpha.user.id }, 400);
+  for (let i = 0; i < 6; i++) {
+    await owner('POST', jobs(a) + '/seats', { clientKey:randomUUID(), name:'Extra ' + i });
+  }
+  const full = await owner('POST', jobs(b) + '/seats', { clientKey:randomUUID(), name:'Ninth' }, 409);
+  assert.equal(full.code, 'table.full');
+  assert.equal((await owner('GET', state(b))).agentJobs.length, 1);
+});
+
+test('invalid model names are rejected without overwriting the roster', async () => {
+  const owner = browserSession();
+  await owner('POST', '/register', { company:'Models', project:'One', name:'Ada', password, email:unique+'@example.org' });
+  const path = '/company/projects/' + (await owner('GET', '/state')).project.id + '/roster';
+  await owner('POST', path, {roles:[{role:'manager', model:'valid-model'}]});
+  await owner('POST', path, {roles:[{role:'manager', model:'invalid name'}]}, 400);
+  assert.equal((await owner('GET', path)).roles[0].model, 'valid-model');
 });
 
 test('API errors use English by default and Turkish when requested', async () => {

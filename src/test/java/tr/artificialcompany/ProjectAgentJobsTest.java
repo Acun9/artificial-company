@@ -20,21 +20,181 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 class ProjectAgentJobsTest {
     @Test
+    void oneOwnerGetsSeparateHandoffsOnTwoProjects(@TempDir Path workspaces) {
+        withDatabase(db -> {
+            var jobs = new ProjectAgentJobs(db);
+            var alpha = createProject(db);
+            var beta = addProject(db, alpha.companyId());
+            var owner = accessFor(db, alpha);
+            for (var project : List.of(alpha, beta)) {
+                String tag = project.equals(alpha) ? "alpha" : "beta";
+                var selected = new OfficeAccess(db, false).agentProject(owner, project.projectId());
+                addRoster(db, project, new RosterRole("manager", 0), tag + "-lead");
+                addRoster(db, project, new RosterRole("developer", 1), tag + "-dev");
+                var root = jobs.requestManagerBrief(selected, "Deliver a draft");
+                new ProjectAgentExecution(jobs, (dir, request) -> {
+                    assertTrue(request.model().startsWith(tag + "-"));
+                    String reply = request.model().endsWith("lead")
+                            ? "{\"action\":\"handoff\",\"target\":\"developer:1\",\"instructions\":\"Write\",\"answer\":\"Plan\"}"
+                            : "{\"action\":\"deliver\",\"answer\":\"" + tag + " draft\"}";
+                    return new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0, reply, false, "", false);
+                }, workspaces).run(project, root.id());
+                assertEquals(tag + " draft", jobs.finalWork(project, root.id()).deliverable());
+                assertEquals(owner.user().id(), jobs.finalWork(project, root.id()).job().recipient().id());
+                assertEquals(2, jobs.usage(project, root.id()).calls());
+                assertEquals(2, jobs.list(project).size());
+                assertThrows(ApiFailure.class, () -> jobs.work(project.equals(alpha) ? beta : alpha, root.id()));
+            }
+        });
+    }
+
+    @Test
+    void cancelStopsTheActiveChildAndKeepsTheCompletedDelivery() {
+        withDatabase(db -> {
+            var jobs = new ProjectAgentJobs(db);
+            var project = createProject(db);
+            var owner = accessFor(db, project);
+            var lead = new RosterRole("manager", 0);
+            var worker = new RosterRole("developer", 1);
+            addRoster(db, project, lead, "manager");
+            addRoster(db, project, worker, "dev");
+            var root = jobs.requestManagerBrief(owner, "Draft");
+            jobs.start(project, root.id());
+            var first = jobs.requestChild(project, root.id(), lead, worker, "One", new Display("Dev", null, null));
+            jobs.start(project, first.id());
+            jobs.succeed(project, first.id(), "Evidence");
+            jobs.deliver(project, first.id());
+            var next = jobs.requestChild(project, root.id(), lead, worker, "Two", new Display("Dev", null, null));
+            jobs.start(project, next.id());
+            jobs.cancel(project, root.id());
+            assertEquals("cancelled", jobs.work(project, root.id()).failure());
+            assertEquals("cancelled", jobs.work(project, next.id()).failure());
+            assertEquals("Evidence", jobs.work(project, first.id()).deliverable());
+            assertFalse(jobs.renew(project, root.id()));
+            assertThrows(ApiFailure.class, () -> jobs.cancel(project, root.id()));
+        });
+    }
+
+    @Test
+    void singleVerifierIsAssignedWithoutAnExtraCall(@TempDir Path workspaces) {
+        withDatabase(db -> {
+            var jobs = new ProjectAgentJobs(db);
+            var project = createProject(db);
+            var owner = accessFor(db, project);
+            var manager = new RosterRole("manager", 0);
+            addRoster(db, project, manager, "lead");
+            addRoster(db, project, new RosterRole("tester", 1), "tester");
+            var root = jobs.requestManagerBrief(owner, "Follow up");
+            var finding = new ReviewFinding(1L, manager, new RepositoryReviewReport.Finding("demo.js", "Missing line"), "demo.js");
+            new ProjectAgentExecution(jobs, (dir, request) -> {
+                assertEquals("tester", request.model());
+                return new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                        "{\"confirmed\":false,\"observation\":\"The line is here.\"}", false, "", false);
+            }, workspaces).runVerification(project, root.id(), finding, () -> "line");
+            assertEquals(1, jobs.usage(project, root.id()).calls());
+            assertEquals("delivered", jobs.finalWork(project, root.id()).job().status());
+        });
+    }
+
+    @Test
+    void reviewSizeErrorIsActionable(@TempDir Path workspaces) {
+        withDatabase(db -> {
+            var jobs = new ProjectAgentJobs(db);
+            var project = createProject(db);
+            var owner = accessFor(db, project);
+            addRoster(db, project, new RosterRole("manager", 0), "lead");
+            var review = jobs.requestRepositoryReview(owner, 7L);
+            new ProjectAgentExecution(jobs, (dir, request) -> fail("Over-budget input must not call a model"), workspaces)
+                    .runReview(project, review.id(), () -> { throw ApiFailure.invalid("repositoryReview.tooLarge"); });
+            assertEquals("review_too_large", jobs.work(project, review.id()).failure());
+        });
+    }
+
+    @Test
+    void managerReceivesBothContributionsIncludingHandoff(@TempDir Path workspaces) {
+        withDatabase(db -> {
+            var jobs = new ProjectAgentJobs(db);
+            var project = createProject(db);
+            var owner = accessFor(db, project);
+            addRoster(db, project, new RosterRole("manager", 0), "lead");
+            addRoster(db, project, new RosterRole("developer", 1), "dev");
+            addRoster(db, project, new RosterRole("tester", 2), "test");
+            var root = jobs.requestManagerBrief(owner, "Combine both contributions");
+            var responses = new ArrayDeque<>(List.of(
+                    "{\"action\":\"delegate\",\"target\":\"developer:1\",\"instructions\":\"First\"}",
+                    "{\"action\":\"handoff\",\"target\":\"tester:2\",\"instructions\":\"Check\",\"answer\":\"Draft\"}",
+                    "{\"action\":\"deliver\",\"answer\":\"First evidence\"}",
+                    "{\"action\":\"delegate\",\"target\":\"developer:1\",\"instructions\":\"Second\"}",
+                    "{\"action\":\"deliver\",\"answer\":\"Second evidence\"}",
+                    "{\"action\":\"deliver\",\"answer\":\"Combined\"}"));
+            new ProjectAgentExecution(jobs, (dir, request) -> {
+                if (responses.size() == 1) {
+                    assertTrue(request.prompt().contains("First evidence"));
+                    assertTrue(request.prompt().contains("Second evidence"));
+                    assertTrue(request.prompt().contains("tester"));
+                }
+                return new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                        responses.remove(), false, """
+                        {"type":"turn.completed","usage":{"input_tokens":40,"cached_input_tokens":15,"output_tokens":8}}
+                        """, false);
+            }, workspaces).run(project, root.id());
+            assertEquals("Combined", jobs.work(project, root.id()).deliverable());
+            assertEquals(6, db.queryForObject("SELECT count(*) FROM ac_model_call", Integer.class));
+            var usage = jobs.usage(project, root.id());
+            assertEquals(6, usage.calls());
+            assertEquals(240, usage.inputTokens());
+            assertEquals(90, usage.cachedTokens());
+            assertEquals(48, usage.outputTokens());
+        });
+    }
+
+    @Test
+    void seatingFinishesWithoutASecondModelCall(@TempDir Path workspaces) {
+        withDatabase(db -> {
+            var jobs = new ProjectAgentJobs(db);
+            var project = createProject(db);
+            var owner = accessFor(db, project);
+            addRoster(db, project, new RosterRole("manager", 0), "lead");
+            var root = jobs.requestManagerBrief(owner, "Seat Deniz");
+            var prompts = new java.util.ArrayList<String>();
+            new ProjectAgentExecution(jobs, (dir, request) -> {
+                prompts.add(request.prompt());
+                return prompts.size() == 1 ? new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
+                        "{\"action\":\"seat_worker\",\"name\":\"Deniz\"}", false, "", false)
+                        : new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.TIMED_OUT, null, "", false, "", false);
+            }, workspaces).run(project, root.id());
+            assertEquals("delivered", jobs.work(project, root.id()).job().status());
+            assertEquals(1, prompts.size());
+            assertNull(jobs.usage(project, root.id()).inputTokens());
+            assertTrue(jobs.work(project, root.id()).deliverable().contains("Deniz"));
+            assertEquals(1, jobs.tableSeats(project.companyId()).size());
+        });
+    }
+
+    @Test
     void tracksScopedWorkAndItsFilesThroughNestedAndSequentialDelivery(@TempDir Path workspaces) {
+        withDatabase(db -> exerciseJobs(db, workspaces));
+    }
+
+    private void withDatabase(java.util.function.Consumer<JdbcTemplate> test) {
         var url = System.getenv("AC_JOB_TEST_DB_URL");
         assumeTrue(url != null && !url.isBlank(), "set AC_JOB_TEST_DB_URL for PostgreSQL job tests");
         var source = new DriverManagerDataSource(url, System.getenv("AC_JOB_TEST_DB_USER"),
                 System.getenv("AC_JOB_TEST_DB_PASSWORD"));
         var db = new JdbcTemplate(source);
         var transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
-        var jobs = new ProjectAgentJobs(db);
         transaction.executeWithoutResult(tx -> {
             tx.setRollbackOnly();
             String schema = "agent_jobs_" + UUID.randomUUID().toString().replace("-", "");
             db.execute("CREATE SCHEMA " + schema);
             db.execute("SET LOCAL search_path TO " + schema);
             new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(source);
+            test.accept(db);
+        });
+    }
 
+    private void exerciseJobs(JdbcTemplate db, Path workspaces) {
+            var jobs = new ProjectAgentJobs(db);
             var project = createProject(db);
             var otherProject = createProject(db);
             var siblingProject = addProject(db, project.companyId());
@@ -166,9 +326,13 @@ class ProjectAgentJobsTest {
                 return new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
                         findings, false, "", false);
             }, workspaces);
-            executionWithFindings.runReview(project, completedReview.id(), () -> java.util.Map.of(
+            executionWithFindings.runReview(project, completedReview.id(), () -> {
+                jobs.saveSource(project, completedReview.id(), new GitHubReviewSource.Source(123L, "sample/repo",
+                        "a".repeat(40), List.of("calculator.js", "src/format.py:1-1")));
+                return java.util.Map.of(
                     "calculator.js", "export const add = (a, b) => a - b;",
-                    "src/format.py", "def uppercase(text): return text.lower()"));
+                    "src/format.py", "def uppercase(text): return text.lower()");
+            });
             var completedWork = jobs.work(project, completedReview.id());
             assertEquals("delivered", completedWork.job().status());
             assertEquals(RepositoryReviewReport.parse(findings), RepositoryReviewReport.parse(completedWork.deliverable()));
@@ -179,6 +343,7 @@ class ProjectAgentJobsTest {
             assertFalse(jobs.work(project, followUp.id()).input().contains("calculator.js"));
             var selected = jobs.reviewFinding(human, completedReview.id(), 1);
             assertEquals(123L, selected.repositoryId());
+            assertEquals("src/format.py:1-1", selected.selection());
             var verification = new ProjectAgentExecution(jobs, (workspace, request) -> {
                 String liveModel = System.getenv("AC_TEST_VERIFICATION_CODEX_MODEL");
                 if (liveModel != null && !liveModel.isBlank()) {
@@ -247,9 +412,7 @@ class ProjectAgentJobsTest {
             jobs.seatWorker(project, seatManager.id(), human.user().id(), null, null);
             jobs.seatWorker(project, seatManager.id(), null, "Mira", null);
             var seating = jobs.requestManagerBrief(siblingOwner, "Seat a new human worker named Deniz");
-            var seatReplies = new ArrayDeque<>(List.of(
-                    "{\"action\":\"seat_worker\",\"name\":\"Deniz\"}",
-                    "{\"action\":\"deliver\",\"answer\":\"Deniz is seated.\"}"));
+            var seatReplies = new ArrayDeque<>(List.of("{\"action\":\"seat_worker\",\"name\":\"Deniz\"}"));
             new ProjectAgentExecution(jobs, (workspace, request) ->
                     new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
                             seatReplies.remove(), false, "", false), workspaces).run(siblingProject, seating.id());
@@ -272,7 +435,6 @@ class ProjectAgentJobsTest {
             assertThrows(ApiFailure.class, () -> jobs.seatWorker(siblingProject, otherManager.id(), null, null, extra));
             assertEquals(full, jobs.tableSeats(siblingProject.companyId()));
             assertTrue(jobs.tableSeats(otherProject.companyId()).isEmpty());
-        });
     }
 
     private Project createProject(JdbcTemplate db) {
@@ -291,6 +453,10 @@ class ProjectAgentJobsTest {
                 INSERT INTO ac_member (company_id, project_id, name, username, password_hash, role)
                 VALUES (?, ?, 'Owner', ?, 'unused', 'owner') RETURNING id
                 """, Long.class, project.companyId(), project.projectId(), "owner-" + project.projectId() + "@example.test");
+        db.update("""
+                INSERT INTO ac_project_membership(member_id, project_id, company_id)
+                SELECT ?, id, company_id FROM ac_project WHERE company_id = ?
+                """, id, project.companyId());
         return new OfficeAccess(db, false).forUser(id);
     }
 

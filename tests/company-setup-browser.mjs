@@ -107,6 +107,10 @@ test('without GitHub an owner saves a profile, checks Codex and configures a pro
   await modal.getByText('Codex CLI is signed in.', { exact: true }).waitFor();
 
   const projects = [{ id: 1, name: 'Office' }];
+  await page.route('**/api/state?agentProjectId=2', route => route.fulfill({ json:{
+    user, company:{id:1,name:'Studio'}, project:projects[0], agentProject:projects[1],
+    members:[user], tasks:[], helpRequests:[], agents:[], agentJobs:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}
+  }}));
   const rosters = new Map();
   await page.route('**/api/company/projects', route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: projects });
@@ -121,6 +125,7 @@ test('without GitHub an owner saves a profile, checks Codex and configures a pro
   });
   await modal.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Shared worktable', exact: true }).click();
+  assert.match(await page.locator('.empty-state').innerText(), /Project roster/);
   await page.getByRole('button', { name: 'Project roster', exact: true }).click();
   await modal.getByLabel('Manager', { exact: true }).fill('codex-lead');
   await modal.getByLabel('Developers (one model per line)', { exact: true }).fill('codex-dev-a\ncodex-dev-b');
@@ -135,4 +140,15 @@ test('without GitHub an owner saves a profile, checks Codex and configures a pro
   await page.waitForFunction(() => document.querySelector('input[name="manager"]')?.value === 'codex-lead');
   assert.equal(await modal.getByLabel('Tester', { exact: true }).inputValue(), '');
   assert.deepEqual(rosters.get(2), [{ role: 'tester', model: 'codex-test' }]);
+  await modal.getByLabel('Project', { exact:true }).selectOption({label:'Second office'});
+  await page.waitForFunction(() => document.querySelector('input[name="tester"]')?.value === 'codex-test');
+  await modal.getByLabel('Manager', {exact:true}).fill('lead-beta');
+  await modal.getByRole('button', {name:'Save',exact:true}).click();
+  await modal.getByRole('button', {name:'Close',exact:true}).click();
+  assert.match(await page.locator('.shared-board-navigation').innerText(), /Agent project · Second office/);
+  assert.match(await page.locator('.board-summary').innerText(), /Shared seats 0\/8/);
+  assert.match(await page.locator('.topbar').innerText(), /Office/);
+  await page.getByRole('button', { name:'Project agent jobs', exact:true }).click();
+  await modal.getByText('lead-beta',{exact:true}).waitFor({timeout:4000});
+  assert.match(await modal.innerText(), /Second office/);
 });

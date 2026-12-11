@@ -171,6 +171,7 @@ a:hover { color: #352342; }
 .page-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 1.15rem; margin-bottom: 1.7rem; }
 .shared-board-navigation { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; margin-bottom: 1.25rem; }
 .shared-board-navigation nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+.board-summary { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; padding-top: .35rem; overflow-wrap: anywhere; }
 .shared-board-navigation [aria-current="page"] { border-color: #654d7a; background: #e9def0; color: #3f2f4d; }
 .page-heading > div:first-child { min-width: 0; }
 .page-heading .eyebrow { overflow-wrap: anywhere; }

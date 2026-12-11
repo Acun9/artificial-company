@@ -55,7 +55,7 @@ class LocalCodexJobRunnerTest {
         var command = LocalCodexJobRunner.codexCommand(
                 new LocalCodexJobRunner.Job(root, "gpt-6.2-sol", "work"), answerFile).command();
 
-        assertEquals(java.util.List.of("codex", "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
+        assertEquals(java.util.List.of("codex", "exec", "--json", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
                 "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "apps", "--disable", "plugins",
                 "--disable", "browser_use", "--disable", "computer_use", "--disable", "image_generation",
                 "--disable", "skill_search", "--disable", "tool_suggest", "--disable", "standalone_web_search",

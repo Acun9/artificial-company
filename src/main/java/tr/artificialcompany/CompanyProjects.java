@@ -35,11 +35,16 @@ class CompanyProjects {
     }
 
     @PostMapping
+    @Transactional
     Named create(@RequestBody NewProject input, HttpSession session) {
         var scope = ownerScope(session);
         String name = OfficeFields.text(input.name(), "project", 100, true);
         long id = db.queryForObject("INSERT INTO ac_project (company_id, name) VALUES (?, ?) RETURNING id",
                 Long.class, scope.company().id(), name);
+        db.update("""
+                INSERT INTO ac_project_membership(member_id, project_id, company_id)
+                SELECT id, ?, company_id FROM ac_member WHERE company_id = ? AND role = 'owner'
+                """, id, scope.company().id());
         return new Named(id, name);
     }
 
@@ -68,7 +73,7 @@ class CompanyProjects {
             throw ApiFailure.invalid("roster.roles");
         }
         var roles = input.roles().stream().map(item -> new AgentRole(item.role(),
-                OfficeFields.text(item.model(), "model", 100, true), null, null)).toList();
+                LocalCodexJobRunner.validatedModel(item.model()), null, null)).toList();
         db.update("DELETE FROM ac_project_agent_role WHERE company_id = ? AND project_id = ? AND agent_name IS NULL", scope.company().id(), projectId);
         for (int position = 0; position < roles.size(); position++) {
             var role = roles.get(position);

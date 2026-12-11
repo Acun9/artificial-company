@@ -78,11 +78,14 @@ class Accounts {
     }
 
     private long createAccount(long company, long project, String role, String name, String identifier, String password) {
-        return db.queryForObject("""
+        long id = db.queryForObject("""
                 INSERT INTO ac_member (company_id, project_id, role, name, username, password_hash)
                 VALUES (?, ?, ?, ?, ?, ?) RETURNING id
                 """, Long.class, company, project, role, text(name, "name", 100, true),
                 identifier, Passwords.hash(newPassword(password)));
+        db.update("INSERT INTO ac_project_membership(member_id, project_id, company_id) VALUES (?, ?, ?)",
+                id, project, company);
+        return id;
     }
 
     public long login(Login input) {

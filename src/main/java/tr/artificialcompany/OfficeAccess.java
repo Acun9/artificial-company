@@ -49,6 +49,21 @@ class OfficeAccess {
                 ), id).stream().findFirst().orElseThrow(ApiFailure::loginRequired);
     }
 
+    Scope agentProject(Scope home, Long projectId) {
+        if (projectId == null || home.project().id() == projectId) return home;
+        if (home.isOwner()) {
+            var project = db.query("""
+                    SELECT p.id, p.name FROM ac_project p JOIN ac_project_membership m
+                    ON m.project_id = p.id AND m.company_id = p.company_id
+                    WHERE m.member_id = ? AND p.company_id = ? AND p.id = ?
+                    """, (rs, row) -> new Named(rs.getLong(1), rs.getString(2)),
+                    home.user().id(), home.company().id(), projectId).stream().findFirst();
+            if (project.isPresent()) return new Scope(home.user(), home.company(), project.get(),
+                    home.managerDeskCount(), home.username(), home.weeklyCandidate());
+        }
+        throw new ApiFailure(HttpStatus.NOT_FOUND, "agentJob.missing");
+    }
+
     List<WeeklyRole> weeklyRoles(Scope scope) {
         if (!trialWeeklyRoles) return List.of();
         List<WeeklyRole> candidates = db.query("""

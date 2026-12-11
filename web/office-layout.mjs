@@ -157,8 +157,8 @@ export function projectColor(id) {
 export function deskTasks(member, user, tasks, weeklyReviewer = false) {
   if (!user) return null;
   const ownOrOwner = user.role === 'owner' || user.id === member.id;
-  if (!ownOrOwner && !weeklyReviewer) return null;
-  const visible = tasks.filter(task => task.assigneeId === member.id && (ownOrOwner || task.status === 'submitted'));
+  const visible = tasks.filter(task => task.assigneeId === member.id && (ownOrOwner
+    || (task.status === 'submitted' && (weeklyReviewer || task.reviewerId === user.id))));
   return ownOrOwner || visible.length ? visible : null;
 }
 

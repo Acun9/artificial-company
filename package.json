@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "vite build web --base ./",
+    "verify": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/verify-local.ps1",
+    "test": "node --test tests/office-layout.test.mjs tests/start-local.test.mjs tests/company-setup-browser.mjs",
     "test:api": "node --test tests/acceptance.mjs",
     "test:office": "node --test tests/office-layout.test.mjs",
     "test:browser": "node --test tests/browser.mjs",

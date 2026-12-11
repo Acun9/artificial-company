@@ -352,7 +352,10 @@ function sharedBoardNavigation() {
     ${[['tasks', t.myTasks], ['help', t.sharedHelp], ['performance', t.pages.performance], ['team', t.pages.team]].map(([id, label]) =>
       `<button type="button" class="btn secondary" data-board="${id}" ${page === id ? 'aria-current="page"' : ''}>${label}</button>`).join('')}
   ${state.user.role === 'owner' ? button('project-roster', t.projectRoster, 'team', 'secondary')
-    + button('project-jobs', t.projectJobs, 'agents', 'secondary') : ''}
+    + button('project-jobs', t.projectJobs, 'agents', 'secondary')
+    + `<small class="board-summary muted"><span>${t.agentProject} · <strong>${html(agentProject().name)}</strong></span>
+        <span>${t.sharedSeatCount(state.tableSeats?.length ?? 0)}</span>
+        <span>${t.reviewCount(state.tasks.filter(task => task.status === 'submitted').length)}</span></small>` : ''}
   </nav><button type="button" class="icon-button" data-board="office" aria-label="${t.closeBoard}">${icon('close')}</button></div>`;
 }
 
@@ -361,9 +364,12 @@ function projectJobOutput(result) {
 }
 
 function renderProjectJobOutput(result) {
-  if (!result?.report) return `<p class="task-description">${html(projectJobOutput(result))}</p>`;
-  if (!result.report.findings.length) return `<p>${html(t.jobNoFindings)}</p>`;
-  return `<ul>${result.report.findings.map((finding, index) => `<li><code>${html(finding.file)}</code>
+  const source = result?.source;
+  const scope = source ? `<details><summary>${html(source.repository)} @ ${html(source.revision)}</summary>
+    <pre class="task-description">${html(source.paths.join('\n'))}</pre></details>` : '';
+  if (!result?.report) return scope + `<p class="task-description">${html(projectJobOutput(result))}</p>`;
+  if (!result.report.findings.length) return scope + `<p>${html(t.jobNoFindings)}</p>`;
+  return scope + `<ul>${result.report.findings.map((finding, index) => `<li><code>${html(finding.file)}</code>
     <p class="task-description">${html(finding.summary)}</p>
     <form data-form="review-follow-up">
       <input type="hidden" name="reviewId" value="${html(result.job.id)}">
@@ -372,11 +378,36 @@ function renderProjectJobOutput(result) {
     </form></li>`).join('')}</ul>`;
 }
 
+function agentProject(snapshot = state) {
+  return snapshot?.agentProject ?? snapshot?.project;
+}
+
+function agentStatePath(projectId) {
+  return projectId && projectId !== state?.project.id ? 'state?agentProjectId=' + projectId : 'state';
+}
+
+async function selectAgentProject(projectId) {
+  if (agentProject().id === projectId) return;
+  const ticket = ++requestNumber;
+  const next = await api(agentStatePath(projectId));
+  if (ticket !== requestNumber || agentProject(next).id !== projectId) return;
+  applyState(next);
+}
+
+function usageText(usage) {
+  if (!usage) return '';
+  const count = value => value == null ? '—' : value.toLocaleString(language);
+  return t.jobUsage(usage.calls, (usage.elapsedMs / 1000).toLocaleString(language, { maximumFractionDigits:1 }),
+    count(usage.inputTokens), count(usage.cachedTokens), count(usage.outputTokens));
+}
+
 function projectJobsDialog(details) {
   const manager = details.manager;
-  return `${dialogHeader(t.projectJobs, state.project.name)}
+  const hasWorker = details.roles.some(role => role.role !== 'manager');
+  return `${dialogHeader(t.projectJobs, agentProject().name)}
     <div class="modal-body form-stack">
       ${manager ? `<p class="muted">${t.rosterManager} · <strong>${html(manager.model)}</strong></p>
+        ${hasWorker ? '' : `<p class="muted">${t.jobWorkerMissing}</p>`}
         <form class="form-stack" data-form="project-brief"><label class="field"><span>${t.jobBrief}</span>
           <textarea name="brief" rows="4" maxlength="8000" required></textarea></label>
           ${formMessage()}<div class="modal-footer">${submit(t.jobSend)}</div></form>`
@@ -396,6 +427,9 @@ function projectJobsDialog(details) {
       <section data-project-job-result aria-live="polite" ${details.jobId == null ? 'hidden' : ''}>
         <h3>${t.jobResult}</h3>
         <p data-job-status>${html(t.jobStatuses[details.result?.job.status])}</p>
+        <small class="muted" data-job-usage>${html(usageText(details.result?.usage))}</small>
+        <form data-form="cancel-job" ${!details.result || ['delivered','failed'].includes(details.result.job.status) ? 'hidden' : ''}>
+          ${formMessage()}${submit(t.cancelJob,'secondary')}</form>
         <div data-job-output>${renderProjectJobOutput(details.result)}</div>
       </section>
     </div>`;
@@ -408,6 +442,9 @@ function repositoryReviewForm(repositories) {
     <label class="field"><span>${t.reviewRepositoryLabel}</span>
       <select name="repositoryId" required><option value="">${t.chooseReviewRepository}</option>
         ${namedOptions(repositories, repository => repository.fullName)}</select></label>
+    <label class="field"><span>${t.reviewPaths}</span>
+      <textarea name="paths" rows="3" maxlength="11000" placeholder="web/app.js:1-80"></textarea></label>
+    <small class="muted">${t.reviewScope}</small>
     ${formMessage()}<div class="modal-footer">${submit(t.reviewRepositorySubmit, 'secondary')}</div></form>`;
 }
 
@@ -435,6 +472,8 @@ async function refreshProjectJob(details) {
   section.hidden = false;
   const status = section.querySelector('[data-job-status]');
   const output = section.querySelector('[data-job-output]');
+  section.querySelector('[data-job-usage]').textContent = usageText(result.usage);
+  section.querySelector('[data-form="cancel-job"]').hidden = ['delivered','failed'].includes(result.job.status);
   const message = renderProjectJobOutput(result);
   const statusText = t.jobStatuses[result.job.status] ?? '';
   if (status.textContent !== statusText) status.textContent = statusText;
@@ -655,7 +694,7 @@ function taskDetail(task) {
   const canSubmit = ownTask && ['working', 'returned'].includes(task.status);
   const weeklyReviewer = state.weeklyRoles.some(role => role.memberId === state.user.id);
   const canReview = task.status === 'submitted' && (state.user.role === 'owner'
-    || (weeklyReviewer && task.assigneeId !== state.user.id));
+    || ((weeklyReviewer || task.reviewerId === state.user.id) && task.assigneeId !== state.user.id));
   let form = '';
   if (canStart) {
     form = `<form class="form-stack detail-action" data-form="start" data-version="${task.version}">
@@ -798,7 +837,7 @@ function agentJobActivity({ job, detail, deliveryOpen }) {
   const assignedBy = caller?.kind === 'agent' ? state.agentJobs?.find(item => item.id === caller.id)?.name
     : caller?.kind === 'human' ? state.members.find(member => member.id === caller.id)?.name
     : caller?.kind === 'roster' ? t.rosterManager : null;
-  return `${dialogHeader(job.name)}
+  return `${dialogHeader(job.name, agentProject().name)}
     <div class="modal-body"><dl>
       <dt>${html(t.agentJobSourceFile)}</dt><dd>${html(job.sourceFile || t.agentJobNoSourceFile)}</dd>
       <dt>${html(t.agentJobAssignedBy)}</dt><dd>${html(assignedBy || t.agentJobUnknownCaller)}</dd>
@@ -903,14 +942,15 @@ function applyState(next) {
       if (!seen.has(pickup.id)) officeFileTrips.set(pickup.memberId, { ...pickup, started: performance.now() });
     }
   }
-  const earlierJobs = new Map((sameWorkspace ? agentJobsView : []).map(job => [job.id, job]));
+  const sameAgents = sameWorkspace && agentProject(previous).id === agentProject(next).id;
+  const earlierJobs = new Map((sameAgents ? agentJobsView : []).map(job => [job.id, job]));
   const witnessedAt = Date.now();
   agentJobsView = (next.agentJobs ?? []).map(job => {
     const earlier = earlierJobs.get(job.id);
     return {
       ...job,
-      enteredAt: earlier?.enteredAt ?? (sameWorkspace ? witnessedAt : Date.parse(job.createdAt)),
-      routedAt: job.finishedAt ? (earlier?.routedAt ?? (sameWorkspace ? witnessedAt : Date.parse(job.finishedAt))) : undefined,
+      enteredAt: earlier?.enteredAt ?? (sameAgents ? witnessedAt : Date.parse(job.createdAt)),
+      routedAt: job.finishedAt ? (earlier?.routedAt ?? (sameAgents ? witnessedAt : Date.parse(job.finishedAt))) : undefined,
     };
   });
   const focused = document.activeElement;
@@ -967,7 +1007,7 @@ function applyState(next) {
       }
     }
   } else if (activeDialog?.kind === 'project-jobs') {
-    if (!sameWorkspace) closeDialog();
+    if (!sameAgents) closeDialog();
     else {
       const list = dialog.querySelector('[data-project-job-list]');
       const markup = projectJobList(activeDialog);
@@ -1041,7 +1081,7 @@ async function sync() {
   const ticket = ++requestNumber;
   const requestLanguage = language;
   try {
-    let next = await api('state');
+    let next = await api(agentStatePath(agentProject()?.id));
     if (!state && ticket === requestNumber && next.workFiles?.some(files => files.memberId === next.user.id && files.pending)) {
       const { restored } = await api('office/desk-files/restore', {});
       if (restored) next = await api('state');
@@ -1211,6 +1251,7 @@ document.addEventListener('change', async event => {
     form.querySelector('button[type="submit"]').disabled = true;
     try {
       const roster = await api(`company/projects/${projectId}/roster`);
+      await selectAgentProject(projectId);
       if (activeDialog === details) {
         Object.assign(details, roster, { projectId });
         renderDialog(details);
@@ -1296,11 +1337,11 @@ document.addEventListener('click', async event => {
     }
     if (!selected) return;
     const previousId = details.job.id;
-    const projectId = state.project.id;
+    const projectId = agentProject().id;
     target.disabled = true;
     try {
       const detail = await api(`company/projects/${projectId}/jobs/${selected.id}/detail`);
-      if (activeDialog === details && details.job.id === previousId && state?.project.id === projectId) {
+      if (activeDialog === details && details.job.id === previousId && agentProject()?.id === projectId) {
         details.job = state.agentJobs.find(job => job.id === selected.id) ?? selected;
         details.detail = detail;
         details.deliveryOpen = openDelivery && detail.deliverable != null;
@@ -1332,7 +1373,7 @@ document.addEventListener('click', async event => {
     working = true;
     try {
       const projects = await api('company/projects');
-      const projectId = state.project.id;
+      const projectId = agentProject().id;
       const { roles } = await api(`company/projects/${projectId}/roster`);
       const { status: cliStatus } = await api('company/codex-cli/status', {});
       openDialog({ kind: 'project-roster', projects, projectId, roles, cliStatus }, target);
@@ -1345,10 +1386,10 @@ document.addEventListener('click', async event => {
     return;
   }
   if (target.dataset.action === 'project-jobs' && state?.user.role === 'owner') {
-    const projectId = state.project.id;
+    const projectId = agentProject().id;
     try {
       const { roles, seatMembers } = await api(`company/projects/${projectId}/roster`);
-      if (state?.project.id === projectId && !dialog.open) {
+      if (agentProject()?.id === projectId && !dialog.open) {
         openDialog({ kind:'project-jobs', projectId, roles, seatMembers, manager:roles.find(role => role.role === 'manager') }, target);
       }
     } catch (error) {
@@ -1547,26 +1588,35 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (!state || !activeDialog) return;
+  if (kind === 'cancel-job' && activeDialog.kind === 'project-jobs' && activeDialog.jobId != null) {
+    const { projectId, jobId } = activeDialog;
+    mutate(`company/projects/${projectId}/jobs/${jobId}/cancel`, {}, sync, form);
+    return;
+  }
   if (['project-brief', 'repository-review', 'review-follow-up', 'seat-worker'].includes(kind)
       && activeDialog.kind === 'project-jobs' && state.user.role === 'owner') {
     const details = activeDialog;
     const review = kind === 'repository-review';
     const followUp = kind === 'review-follow-up';
     const jobsPath = `company/projects/${details.projectId}/jobs`;
-    const path = followUp ? `${jobsPath}/${data.reviewId}/follow-up`
+    const path = kind === 'seat-worker' ? jobsPath + '/seats' : followUp ? `${jobsPath}/${data.reviewId}/follow-up`
       : review ? `${jobsPath}/repository-review` : jobsPath;
-    let brief = data.brief;
+    let body = followUp ? { findingIndex:Number(data.findingIndex) }
+      : review ? { repositoryId:Number(data.repositoryId) } : { brief:data.brief };
+    if (review && data.paths.trim()) body.paths = data.paths.split('\n').map(s => s.trim()).filter(Boolean);
     if (kind === 'seat-worker') {
-      if (data.worker.startsWith('member-')) brief = 'Seat the existing company member with memberId ' + Number(data.worker.slice(7));
-      else if (data.worker === 'human') brief = 'Seat a new human worker named ' + JSON.stringify(data.workerName.trim());
+      if (data.worker.startsWith('member-')) body = { memberId:Number(data.worker.slice(7)) };
+      else if (data.worker === 'human') body = { name:data.workerName.trim() };
       else {
         const agent = details.roles.filter(r => r.role !== 'manager')[Number(data.worker.slice(6))];
-        brief = 'Seat the roster agent in slot ' + agent.role + ':' + agent.position;
+        body = { agent:{ role:agent.role, position:agent.position } };
       }
+      const choice = JSON.stringify(body);
+      if (details.seatRequest?.choice !== choice) details.seatRequest = {choice, key:crypto.randomUUID()};
+      body.clientKey = details.seatRequest.key;
     }
-    const body = followUp ? { findingIndex:Number(data.findingIndex) }
-      : review ? { repositoryId:Number(data.repositoryId) } : { brief };
     mutate(path, body, async result => {
+      if (kind === 'seat-worker') details.seatRequest = null;
       if (activeDialog === details) {
         form.reset();
         if (kind === 'seat-worker') form.elements.worker.dispatchEvent(new Event('change', { bubbles:true }));
@@ -1582,7 +1632,8 @@ document.addEventListener('submit', async event => {
     const details = activeDialog;
     if (details.kind !== 'project-roster') return;
     if (kind === 'roster-project-create') {
-      mutate('company/projects', { name: data.name }, project => {
+      mutate('company/projects', { name: data.name }, async project => {
+        await selectAgentProject(project.id);
         details.projects.push(project);
         Object.assign(details, { roles: [], projectId: project.id });
         renderDialog(details);
@@ -1590,8 +1641,8 @@ document.addEventListener('submit', async event => {
     } else if (details.cliStatus === 'ready') {
       const roles = [['manager', data.manager], ...data.developers.split('\n').map(model => ['developer', model]), ['tester', data.tester]]
         .filter(([, model]) => model.trim()).map(([role, model]) => ({ role, model: model.trim() }));
-      mutate(`company/projects/${details.projectId}/roster`, { roles }, () => {
-        details.roles = roles;
+      mutate(`company/projects/${details.projectId}/roster`, { roles }, saved => {
+        details.roles = saved.roles;
         notify('rosterSaved');
       }, form);
     }

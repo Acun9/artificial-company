@@ -54,7 +54,7 @@ class GitHubReviewSourceTest {
                         """));
         String repo = url + "/repos/company/private-test";
         server.expect(requestTo(repo + "/commits/main"))
-                .andRespond(json("{\"commit\":{\"tree\":{\"sha\":\"" + tree + "\"}}}"));
+                .andRespond(json("{\"sha\":\"" + "d".repeat(40) + "\",\"commit\":{\"tree\":{\"sha\":\"" + tree + "\"}}}"));
         server.expect(requestTo(repo + "/git/trees/" + tree + "?recursive=1"))
                 .andRespond(json("""
                         {"tree":[{"path":"a.js","type":"blob","mode":"100644","size":3,"sha":"%s"},
@@ -71,9 +71,13 @@ class GitHubReviewSourceTest {
 
         var source = source(db, builder);
         if (selectedFileOnly) {
-            assertEquals("bar", source.currentFile(11L, 7L, "src/b.py"));
+            var selected = source.snapshot(11L, 7L, List.of("src/b.py:1-1"));
+            assertEquals(Map.of("src/b.py", "bar"), selected.files());
+            assertEquals("company/private-test", selected.source().repository());
+            assertEquals("d".repeat(40), selected.source().revision());
+            assertEquals(List.of("src/b.py:1-1"), selected.source().paths());
         } else {
-            assertEquals(Map.of("a.js", "foo", "src/b.py", "bar"), source.snapshot(11L, 7L));
+            assertEquals(Map.of("a.js", "foo", "src/b.py", "bar"), source.snapshot(11L, 7L, List.of()).files());
         }
         server.verify();
     }
@@ -95,6 +99,16 @@ class GitHubReviewSourceTest {
 
         assertThrows(ApiFailure.class, () -> source.repositories(11L));
         server.verify();
+    }
+
+    @Test
+    void lineRangesAreInclusiveAndNeverSilentlyShortened() {
+        assertEquals("two\nthree", ReviewSelection.parse("dir/a.js:2-3").excerpt("one\r\ntwo\r\nthree\nfour"));
+        assertThrows(ApiFailure.class, () -> ReviewSelection.parse("a.js:2-4").excerpt("one\ntwo"));
+        for (String invalid : List.of("a.js:2-1", "a.js:0-1", "../a.js", ".private/a.js", "x.jpg", "a.js:1-2:3")) {
+            assertThrows(ApiFailure.class, () -> ReviewSelection.parse(invalid));
+        }
+        assertThrows(ApiFailure.class, () -> ReviewSelection.validate(List.of("a.js", "a.js:2-4")));
     }
 
     private static GitHubReviewSource source(JdbcTemplate db, RestClient.Builder builder) throws Exception {

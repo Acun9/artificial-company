@@ -23,7 +23,13 @@ import java.util.regex.Pattern;
 
 final class LocalCodexJobRunner {
     private static final Pattern MODEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:-]{0,99}");
-    private static final int MAX_PROMPT_LENGTH = 32_768;
+    static final int MAX_PROMPT_LENGTH = 32_768;
+
+    static String validatedModel(String input) {
+        String model = OfficeFields.text(input, "model", 100, true);
+        if (!MODEL.matcher(model).matches()) throw ApiFailure.invalid("roster.model");
+        return model;
+    }
     private static final Set<String> ENVIRONMENT_ALLOWLIST = Set.of(
             "path", "systemroot", "windir", "userprofile", "codex_home", "localappdata", "appdata", "temp", "tmp");
 
@@ -103,7 +109,7 @@ final class LocalCodexJobRunner {
     }
 
     static ProcessBuilder codexCommand(Job job, Path answerFile) {
-        List<String> command = List.of("codex", "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
+        List<String> command = List.of("codex", "exec", "--json", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
                 "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "apps", "--disable", "plugins",
                 "--disable", "browser_use", "--disable", "computer_use", "--disable", "image_generation",
                 "--disable", "skill_search", "--disable", "tool_suggest", "--disable", "standalone_web_search",

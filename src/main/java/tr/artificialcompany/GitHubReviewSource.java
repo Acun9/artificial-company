@@ -36,7 +36,7 @@ class GitHubReviewSource {
     private static final int PAGE_SIZE = 100;
     private static final int MAX_PAGES = 10;
     private static final int MAX_BYTES = 18_000;
-    private static final int MAX_FILES = 20;
+    static final int MAX_FILES = 20;
     private static final int MAX_RESPONSE = 1_000_000;
 
     record Repository(long id, String fullName) {}
@@ -72,21 +72,18 @@ class GitHubReviewSource {
         return list(installation(companyId)).stream().map(RepositoryDetails::repository).toList();
     }
 
-    Map<String, String> snapshot(long companyId, long repositoryId) {
-        return snapshot(companyId, repositoryId, null);
-    }
+    record Source(long repositoryId, String repository, String revision, List<String> paths) {}
+    record Snapshot(Source source, Map<String, String> files) {}
 
-    String currentFile(long companyId, long repositoryId, String path) {
-        return snapshot(companyId, repositoryId, path).get(path);
-    }
-
-    private Map<String, String> snapshot(long companyId, long repositoryId, String selectedPath) {
+    Snapshot snapshot(long companyId, long repositoryId, List<String> paths) {
+        var selection = ReviewSelection.validate(paths);
         var installation = installation(companyId);
         var selected = list(installation).stream().filter(repo -> repo.repository().id() == repositoryId)
                 .findFirst().orElseThrow(GitHubReviewSource::missing);
         String token = token(installation, List.of(repositoryId), true);
         String[] name = selected.repository().fullName().split("/");
         var commit = get("/repos/{owner}/{repo}/commits/{branch}", token, name[0], name[1], selected.defaultBranch());
+        String revision = sha(commit.path("sha"));
         String treeSha = sha(commit.path("commit").path("tree").path("sha"));
         var tree = get("/repos/{owner}/{repo}/git/trees/{sha}?recursive=1", token, name[0], name[1], treeSha);
         if (tree.path("truncated").asBoolean() || !tree.path("tree").isArray()) throw tooLarge();
@@ -96,21 +93,28 @@ class GitHubReviewSource {
         for (var file : tree.path("tree")) {
             if (!"blob".equals(file.path("type").asText()) || !List.of("100644", "100755").contains(file.path("mode").asText())) continue;
             String path = file.path("path").asText();
-            if ((selectedPath != null && !selectedPath.equals(path)) || !reviewable(path)) continue;
+            var part = selection.get(path);
+            if ((!selection.isEmpty() && part == null) || !reviewable(path)) continue;
+            boolean range = part != null && part.first() != 0;
             if (++candidates > MAX_FILES || file.path("size").asLong(-1) < 0
-                    || file.path("size").asLong() + path.length() > remaining) throw tooLarge();
+                    || file.path("size").asLong() > (range ? MAX_RESPONSE : remaining)) throw tooLarge();
             var blob = get("/repos/{owner}/{repo}/git/blobs/{sha}", token, name[0], name[1], sha(file.path("sha")));
             if (!"base64".equals(blob.path("encoding").asText())) throw unavailable();
             String source = decode(blob.path("content").asText());
-            remaining -= source.getBytes(StandardCharsets.UTF_8).length + path.length();
+            if (range) source = part.excerpt(source);
+            remaining -= source.getBytes(StandardCharsets.UTF_8).length + path.getBytes(StandardCharsets.UTF_8).length;
             if (remaining < 0) throw tooLarge();
             files.put(path, source);
         }
+        if (!selection.isEmpty() && !files.keySet().equals(selection.keySet())) {
+            throw ApiFailure.invalid("repositoryReview.selection");
+        }
         if (files.isEmpty()) throw missing();
-        return files;
+        return new Snapshot(new Source(repositoryId, selected.repository().fullName(), revision,
+                selection.isEmpty() ? List.copyOf(files.keySet()) : List.copyOf(paths)), files);
     }
 
-    private static boolean reviewable(String path) {
+    static boolean reviewable(String path) {
         if (path.length() > 512 || path.contains("\\") || path.contains(":") || path.chars().anyMatch(Character::isISOControl)) return false;
         for (String part : path.split("/", -1)) {
             if (part.isBlank() || part.startsWith(".")) return false;

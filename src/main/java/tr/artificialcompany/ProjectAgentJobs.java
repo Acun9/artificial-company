@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -15,7 +16,7 @@ import tr.artificialcompany.OfficeAccess.Scope;
 @Service
 class ProjectAgentJobs {
     private static final Set<String> FAILURE_CODES = Set.of("failed", "timed_out", "unavailable", "interrupted",
-            "invalid_response", "limit_reached");
+            "invalid_response", "limit_reached", "context_limit", "table_full", "review_too_large", "review_selection");
     private static final String JOBS = """
             FROM ac_project_agent_job j
             LEFT JOIN ac_project_agent_job next ON next.previous_id = j.id
@@ -34,6 +35,7 @@ class ProjectAgentJobs {
     }
     record RosterRole(String role, int position) {}
     record TableSeat(int seat, String kind, String name, Long memberId) {}
+    record SeatRequest(UUID clientKey, Long memberId, String name, RosterRole agent) {}
 
     List<TableSeat> tableSeats(long companyId) {
         return db.query("""
@@ -46,7 +48,49 @@ class ProjectAgentJobs {
     }
 
     @Transactional
-    public void seatWorker(Project project, long managerJobId, Long memberId, String name, RosterRole agent) {
+    public long requestSeat(Scope scope, SeatRequest request) {
+        scope.requireOwner();
+        if (request.clientKey() == null || (request.memberId() == null ? 0 : 1) +
+                (request.name() == null ? 0 : 1) + (request.agent() == null ? 0 : 1) != 1
+                || request.agent() != null && !("developer".equals(request.agent().role()) || "tester".equals(request.agent().role()))) {
+            throw ApiFailure.invalid("agentJob.invalid");
+        }
+        var project = Project.of(scope);
+        lock(project);
+        db.queryForObject("SELECT id FROM ac_company WHERE id = ? FOR UPDATE", Long.class, project.companyId());
+        var existing = db.query("""
+                SELECT s.job_id, j.project_id, s.member_id, s.name, s.agent_role, s.agent_position
+                FROM ac_company_table_seat s JOIN ac_project_agent_job j ON j.id = s.job_id
+                WHERE s.company_id = ? AND s.client_key = ?
+                """, (rs, row) -> {
+            boolean sameWorker = request.memberId() != null ? request.memberId().equals(rs.getObject("member_id", Long.class))
+                    : request.agent() != null ? request.agent().equals(new RosterRole(rs.getString("agent_role"), rs.getInt("agent_position")))
+                    : rs.getObject("member_id") == null && rs.getString("agent_role") == null
+                            && request.name().strip().equals(rs.getString("name"));
+            if (rs.getLong("project_id") != project.projectId() || !sameWorker) throw conflict();
+            return rs.getLong("job_id");
+        }, project.companyId(), request.clientKey());
+        if (!existing.isEmpty()) return existing.get(0);
+        long id = requestManager(scope, "Seat a worker at the shared table", false).id();
+        start(project, id);
+        finishSeating(project, id, request);
+        release(project, id);
+        return id;
+    }
+
+    @Transactional
+    public String finishSeating(Project project, long id, SeatRequest request) {
+        String name = seatWorker(project, id, request.memberId(), request.name(), request.agent());
+        db.update("UPDATE ac_company_table_seat SET client_key = ? WHERE company_id = ? AND job_id = ?",
+                request.clientKey(), project.companyId(), id);
+        String answer = name + " is seated.";
+        succeed(project, id, answer);
+        deliver(project, id);
+        return answer;
+    }
+
+    @Transactional
+    public String seatWorker(Project project, long managerJobId, Long memberId, String name, RosterRole agent) {
         lock(project);
         requireCurrentManager(project, managerJobId);
         db.queryForObject("SELECT id FROM ac_company WHERE id = ? FOR UPDATE", Long.class, project.companyId());
@@ -60,14 +104,16 @@ class ProjectAgentJobs {
             name = OfficeFields.text(name, "name", 100, true);
         }
         int inserted = db.update("""
-                INSERT INTO ac_company_table_seat(company_id, seat, kind, name, member_id, agent_role, agent_position, agent_project_id)
-                SELECT ?, n, ?, ?, ?, ?, ?, ? FROM generate_series(1, 8) n
+                INSERT INTO ac_company_table_seat(company_id, seat, kind, name, member_id, agent_role, agent_position, agent_project_id, job_id)
+                SELECT ?, n, ?, ?, ?, ?, ?, ?, ? FROM generate_series(1, 8) n
                 WHERE NOT EXISTS (SELECT 1 FROM ac_company_table_seat WHERE company_id = ? AND seat = n)
                 ORDER BY n LIMIT 1 ON CONFLICT DO NOTHING
                 """, project.companyId(), agent == null ? "human" : "agent", name, memberId,
                 agent == null ? null : agent.role(), agent == null ? null : agent.position(),
-                agent == null ? null : project.projectId(), project.companyId());
-        if (inserted != 1) throw ApiFailure.invalid("roster.roles");
+                agent == null ? null : project.projectId(), managerJobId, project.companyId());
+        if (inserted != 1) throw new ApiFailure(HttpStatus.CONFLICT,
+                tableSeats(project.companyId()).size() == 8 ? "table.full" : "table.alreadySeated");
+        return name;
     }
 
     private void requireCurrentManager(Project project, long managerJobId) {
@@ -90,7 +136,48 @@ class ProjectAgentJobs {
                String status, Instant createdAt, Instant startedAt, Instant completedAt, Instant finishedAt,
                Participant recipient, String sourceFile) {}
     record Work(Job job, String model, String input, String deliverable, String failure, boolean repositoryReview) {}
-    record ReviewFinding(long repositoryId, RosterRole reviewer, RepositoryReviewReport.Finding finding) {}
+    record ReviewFinding(long repositoryId, RosterRole reviewer, RepositoryReviewReport.Finding finding, String selection) {}
+    private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
+
+    void saveSource(Project project, long id, GitHubReviewSource.Source source) {
+        db.update("""
+                UPDATE ac_project_agent_job SET review_source = ?
+                WHERE company_id = ? AND project_id = ? AND id = ? AND status = 'running'
+                """, JSON.writeValueAsString(source), project.companyId(), project.projectId(), id);
+    }
+
+    GitHubReviewSource.Source source(Project project, long id) {
+        String json = db.queryForObject("""
+                SELECT review_source FROM ac_project_agent_job WHERE company_id = ? AND project_id = ? AND id = ?
+                """, String.class, project.companyId(), project.projectId(), id);
+        return json == null ? null : JSON.readValue(json, GitHubReviewSource.Source.class);
+    }
+    record Usage(int calls, long elapsedMs, Long inputTokens, Long cachedTokens, Long outputTokens) {}
+
+    void recordCall(long jobId, long elapsedMs, LocalCodexJobRunner.Result result) {
+        var tokens = ModelTokens.from(result);
+        db.update("""
+                INSERT INTO ac_model_call(job_id, elapsed_ms, outcome, input_tokens, cached_tokens, output_tokens)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, jobId, elapsedMs, result.outcome().name(), tokens.input(), tokens.cached(), tokens.output());
+    }
+
+    Usage usage(Project project, long rootId) {
+        return db.queryForObject("""
+                WITH RECURSIVE tree(id) AS (
+                    SELECT id FROM ac_project_agent_job WHERE id = ? AND company_id = ? AND project_id = ? AND usage_tracked
+                    UNION
+                    SELECT j.id FROM ac_project_agent_job j JOIN tree t ON t.id = j.parent_id OR t.id = j.previous_id
+                )
+                SELECT count(t.id), count(c.id), coalesce(sum(c.elapsed_ms), 0),
+                    CASE WHEN count(c.id) = count(input_tokens) THEN coalesce(sum(input_tokens), 0)::bigint END,
+                    CASE WHEN count(c.id) = count(cached_tokens) THEN coalesce(sum(cached_tokens), 0)::bigint END,
+                    CASE WHEN count(c.id) = count(output_tokens) THEN coalesce(sum(output_tokens), 0)::bigint END
+                FROM tree t LEFT JOIN ac_model_call c ON t.id = c.job_id
+                """, (rs, row) -> rs.getInt(1) == 0 ? null : new Usage(rs.getInt(2), rs.getLong(3),
+                        rs.getObject(4, Long.class), rs.getObject(5, Long.class), rs.getObject(6, Long.class)),
+                rootId, project.companyId(), project.projectId());
+    }
     private record Lease(Project project, long id) {}
     private record Origin(Long humanId, Integer managerPosition) {
         Participant participant() {
@@ -113,6 +200,14 @@ class ProjectAgentJobs {
 
     Work work(Project project, long id) {
         return find(project, id).work();
+    }
+
+    Work finalWork(Project project, long id) {
+        Work last = work(project, id);
+        while ("handed_off".equals(last.job().status()) && last.job().nextJobId() != null) {
+            last = work(project, last.job().nextJobId());
+        }
+        return last;
     }
 
     @Transactional
@@ -151,10 +246,16 @@ class ProjectAgentJobs {
         if (report == null || findingIndex == null || findingIndex < 0 || findingIndex >= report.findings().size()) {
             throw ApiFailure.invalid("repositoryReview.findingMissing");
         }
-        // Repository review jobs have always stored this server-generated input.
-        long repositoryId = Long.parseLong(source.input().substring("Repository review #".length()));
+        var origin = source(Project.of(scope), reviewId);
+        // Older reviews only kept the repository ID in the server-generated brief.
+        long repositoryId = origin == null ? Long.parseLong(source.input().substring("Repository review #".length()))
+                : origin.repositoryId();
+        var finding = report.findings().get(findingIndex);
+        String selection = origin == null ? finding.file() : origin.paths().stream()
+                .filter(path -> ReviewSelection.parse(path).path().equals(finding.file()))
+                .findFirst().orElseThrow(ProjectAgentJobs::missing);
         return new ReviewFinding(repositoryId, new RosterRole(source.job().rosterRole(), source.job().rosterPosition()),
-                report.findings().get(findingIndex));
+                finding, selection);
     }
 
     private Job requestManager(Scope scope, String brief, boolean review) {
@@ -200,9 +301,7 @@ class ProjectAgentJobs {
     @Transactional
     public void createDeveloper(Project project, long managerJobId, String name, String model) {
         name = OfficeFields.text(name, "name", 100, true);
-        if (model == null || !model.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")) {
-            throw ApiFailure.invalid("roster.roles");
-        }
+        model = LocalCodexJobRunner.validatedModel(model);
         lock(project);
         requireCurrentManager(project, managerJobId);
         int created = db.update("""
@@ -279,7 +378,14 @@ class ProjectAgentJobs {
     @Transactional
     public void interrupt(Project project, long rootId) {
         lock(project);
-        interruptTree(project, rootId);
+        interruptTree(project, rootId, "interrupted");
+        release(project, rootId);
+    }
+
+    @Transactional
+    public void cancel(Project project, long rootId) {
+        lock(project);
+        if (interruptTree(project, rootId, "cancelled") == 0) throw conflict();
         release(project, rootId);
     }
 
@@ -295,7 +401,7 @@ class ProjectAgentJobs {
                     UPDATE ac_project_agent_job SET lease_until = NULL
                     WHERE company_id = ? AND project_id = ? AND id = ? AND lease_until <= clock_timestamp()
                     """, lease.project().companyId(), lease.project().projectId(), lease.id()) == 1) {
-                interruptTree(lease.project(), lease.id());
+                interruptTree(lease.project(), lease.id(), "interrupted");
             }
         }
     }
@@ -314,18 +420,18 @@ class ProjectAgentJobs {
                 project.companyId(), project.projectId(), rootId);
     }
 
-    private void interruptTree(Project project, long rootId) {
-        db.update("""
+    private int interruptTree(Project project, long rootId, String reason) {
+        return db.update("""
                 WITH RECURSIVE tree(id) AS (
                     SELECT id FROM ac_project_agent_job WHERE id = ? AND company_id = ? AND project_id = ?
                     UNION
                     SELECT j.id FROM ac_project_agent_job j JOIN tree t ON t.id = j.parent_id OR t.id = j.previous_id
                     WHERE j.company_id = ? AND j.project_id = ?
                 )
-                UPDATE ac_project_agent_job SET status = 'failed', failure = 'interrupted', deliverable = NULL,
+                UPDATE ac_project_agent_job SET status = 'failed', failure = ?, deliverable = NULL,
                     completed_at = COALESCE(completed_at, statement_timestamp()), finished_at = statement_timestamp()
                 WHERE id IN (SELECT id FROM tree) AND status IN ('queued', 'running', 'waiting', 'succeeded')
-                """, rootId, project.companyId(), project.projectId(), project.companyId(), project.projectId());
+                """, rootId, project.companyId(), project.projectId(), project.companyId(), project.projectId(), reason);
     }
 
     private void resumeParent(Project project, Long parentId) {
@@ -345,8 +451,8 @@ class ProjectAgentJobs {
         String pluginIcon = OfficeFields.text(display.pluginIcon(), "name", 200, false);
         long id = db.queryForObject("""
                 INSERT INTO ac_project_agent_job (company_id, project_id, human_caller_id, manager_position,
-                    parent_id, previous_id, roster_role, roster_position, model, input, name, plugin_name, plugin_icon, source_file)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?) RETURNING id
+                    parent_id, previous_id, roster_role, roster_position, model, input, name, plugin_name, plugin_icon, source_file, usage_tracked)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, true) RETURNING id
                 """, Long.class, project.companyId(), project.projectId(), origin.humanId(), origin.managerPosition(),
                 parentId, previousId, target.role(), target.position(), model, input, name, pluginName, pluginIcon,
                 display.sourceFile());

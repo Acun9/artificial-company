@@ -1,6 +1,6 @@
 # Artificial Company 0.5
 
-Artificial Company is a shared office for managing project tasks. A company owner adds an employee and assigns a task. The employee submits work as text or a link. The owner can approve it or request changes. Both people can see what happened, who took each action and when.
+Artificial Company is a local office for coordinating Codex agents and human teammates. Give a manager a text brief, follow the file from developer to tester, and open the final delivery. The office also supports read-only GitHub reviews and human tasks with submission and approval history.
 
 ## Run on Windows
 
@@ -13,6 +13,15 @@ Install JDK 17 or later, Maven, Node.js 22.12 or later, and the PostgreSQL serve
 The web interface opens in English. Choose **Türkçe** from **Language** on the sign-in screen or under **Settings** in your avatar menu. Your browser remembers the setting. **Settings** also has **Sign out**. Task descriptions, submissions and review notes stay in the language they were written in.
 
 To build the JAR from a fresh copy, run `npm.cmd ci`, then `npm.cmd run build`, then `mvn.cmd package` in the project folder. Maven includes the generated `web/dist` directory in the JAR. The launcher handles these steps automatically. The app generates its avatars in the browser.
+
+## Get your first agent delivery
+
+1. Create a company with your email address, save your profile and sign in to the Codex CLI on the computer running the office. GitHub is optional.
+2. Select the shared worktable and open **Project roster**. Choose a project. Enter model identifiers available in your CLI account for the manager and at least one developer or tester. Save the roster.
+3. Open **Project agent jobs**. Check the project name and manager, then send a brief such as “Draft a three-step onboarding checklist and ask the tester to check it for missing steps.” Ordinary briefs produce text in isolated workspaces. They do not edit your project files.
+4. Open the result to see the delivery, model calls and elapsed model time across the job and its subtasks. Reported input tokens include the cached portion. A dash means a count is unavailable. **Cancel job** stops pending work and keeps completed deliveries. A normal brief allows up to eight calls. Each call has a two-minute timeout.
+
+Choose another project in **Project roster** to switch the agent jobs and their history in the current tab. Human tasks stay on the account’s original project. The eight seats at the shared table belong to the company. Selecting a worker in the seating form uses no model calls.
 
 ## Optional GitHub setup
 
@@ -37,9 +46,9 @@ Open a regular browser window for the owner and a private window or another brow
 
 After signing in, the office fills the browser window. Select the oval shared worktable to open **My tasks**. Switch to **Help board**, **Performance**, or **Team** from the same board. When you close and reopen the board, it starts on **My tasks**. Find Alex’s blue desk by its project color. As the task moves from **Assigned** to **In review**, **Changes requested** and **Approved**, the desk and the task card update together. Hover over, focus or select the avatar to read its task status. When Alex has several tasks, the avatar shows a count for each status. The owner can inspect everyone’s work on the project. Employees can inspect their own work.
 
-The owner sits at the lower-right desk. Two pairs of desks flank the central worktable, one pair above and one below. Additional employees and agents can sit at the shared worktable. The owner can select their own desk to reserve up to two shared seats for weekly managers.
+The owner sits at the lower-right desk. Four individual desks sit in two rows below the shared worktable. Additional employees and agents can sit at the shared worktable.
 
-Choose a **Reviewer** when creating a task. The form preselects the assigned employee’s default when one is set. The owner can edit the default from the employee’s avatar or from **Team settings** on their own avatar. Changing the default leaves the choice recorded on existing tasks intact.
+Choose a **Reviewer** when creating a task. While the submission is in review, the selected reviewer and the owner can each inspect it, approve it or request changes. Employees cannot review their own work. Changing a default reviewer in **Team settings** leaves existing assignments intact.
 
 An employee can request help from their task card. Colleagues can offer help on the **Help board**, and the requester can accept offers there. The project team sees the summary and offers. When several available helpers are accepted on one request, their avatars gather at the requester’s desk. After approving the task, the owner can verify an accepted contribution and record points and a rationale. Each helper earns those points once per task. The requester keeps the task’s starting score.
 
@@ -63,7 +72,9 @@ Connect the company's GitHub account in **Settings → Company setup**. Register
 
 For the local server, set `AC_GITHUB_APP_ID` to the app's numeric ID and `AC_GITHUB_APP_PRIVATE_KEY_FILE` to the path of its private key file. Keep that file outside the repository. Restart `Start.cmd` to load the app settings. Open **Project agent jobs** at the shared worktable, select **Find GitHub repositories**, choose a repository, and select **Review repository**. Reopen the delivered job to see the findings by file.
 
-The GitHub App reads a snapshot of the selected repository's default branch. The snapshot includes up to 20 supported UTF-8 source files and 18 KB of source and path data. Codex receives the snapshot as text for review.
+The GitHub App reads the default branch. In **Files or line ranges**, enter one relative path per line, for example `web/app.js:1-80` or `src/main/resources/schema.sql:1-40`. Ranges include both endpoints. Choose each file once. Leave the field empty for all supported files in a small repository.
+
+The snapshot sent to Codex is limited to 20 supported UTF-8 files and 18,000 bytes including paths. A selection that exceeds the limit fails before the model runs. The repository tree and each blob response also have a 1 MB limit. Open the source details to see the commit and scope. A follow-up checks the same path and range on the current default branch, which may have changed since the original review.
 
 ## Weekly roles (local trial)
 
@@ -137,7 +148,12 @@ The rehearsal creates sample accounts and simulates the end of a weekly term in 
 
 ## Run the tests
 
-- `mvn test` runs the Java unit tests.
+For full verification on Windows, install the dependencies with `npm.cmd ci` and run `npm.cmd run verify` with Chrome installed. The script builds the app, runs Java and PostgreSQL tests, checks the office and browser flows, and runs the pilot with separate data. It starts temporary local servers and removes its test cluster afterward. No live GitHub account or model call is required.
+
+For focused checks use these commands.
+
+- `mvn test` runs the Java tests. PostgreSQL job tests require `AC_JOB_TEST_DB_URL`, `AC_JOB_TEST_DB_USER` and `AC_JOB_TEST_DB_PASSWORD`. Without the URL they are skipped. The full verification script sets these variables.
+- `npm run build` followed by `npm test` runs layout, Windows launcher and setup tests.
 - `npm run test:office` checks office layouts, file movement and agent job phases.
 - `npm run build` followed by `node --test --test-name-pattern "the project worktable sends" tests/browser.mjs` checks the brief, job progress and result in Chrome with simulated agent job responses.
 - `npm run build` followed by `node --test tests/company-setup-browser.mjs` checks the setup guide in Chrome using a simulated OAuth redirect.

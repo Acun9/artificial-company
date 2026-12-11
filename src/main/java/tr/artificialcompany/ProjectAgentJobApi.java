@@ -31,12 +31,12 @@ class ProjectAgentJobApi {
     private static final int MAX_PENDING = 4;
 
     record Brief(String brief) {}
-    record ReviewRequest(long repositoryId) {}
+    record ReviewRequest(long repositoryId, List<String> paths) {}
     record FollowUpRequest(Integer findingIndex) {}
     record Repositories(List<GitHubReviewSource.Repository> repositories) {}
     record Queued(long id) {}
     record Detail(String instruction, String expectedDelivery, String deliverable) {}
-    record Result(Job job, String deliverable, String failure,
+    record Result(Job job, String deliverable, String failure, Usage usage, GitHubReviewSource.Source source,
                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                   RepositoryReviewReport report) {}
     private record Run(Project project, long id) {}
@@ -75,15 +75,21 @@ class ProjectAgentJobApi {
         return new Repositories(reviewSource.repositories(scope.company().id()));
     }
 
+    @PostMapping("/seats")
+    Queued seat(@PathVariable long projectId, @RequestBody SeatRequest request, HttpSession session) {
+        return new Queued(jobs.requestSeat(ownerProject(projectId, session), request));
+    }
+
     @PostMapping("/repository-review")
     @ResponseStatus(HttpStatus.ACCEPTED)
     synchronized Queued queueReview(@PathVariable long projectId, @RequestBody ReviewRequest input, HttpSession session) {
         var scope = ownerProject(projectId, session);
         requireCapacity();
+        ReviewSelection.validate(input.paths());
         var job = jobs.requestRepositoryReview(scope, input.repositoryId());
         var project = Project.of(scope);
         return enqueue(new Run(project, job.id()), () -> execution.runReview(project, job.id(),
-                () -> reviewSource.snapshot(scope.company().id(), input.repositoryId())));
+                () -> snapshot(project, job.id(), input.repositoryId(), input.paths())));
     }
 
     @PostMapping("/{id}/follow-up")
@@ -96,7 +102,13 @@ class ProjectAgentJobApi {
         var job = jobs.requestReviewFollowUp(scope, id, input.findingIndex());
         var project = Project.of(scope);
         return enqueue(new Run(project, job.id()), () -> execution.runVerification(project, job.id(), finding,
-                () -> reviewSource.currentFile(scope.company().id(), finding.repositoryId(), finding.finding().file())));
+                () -> snapshot(project, job.id(), finding.repositoryId(), List.of(finding.selection())).get(finding.finding().file())));
+    }
+
+    private java.util.Map<String, String> snapshot(Project project, long id, long repository, List<String> paths) {
+        var snapshot = reviewSource.snapshot(project.companyId(), repository, paths);
+        jobs.saveSource(project, id, snapshot.source());
+        return snapshot.files();
     }
 
     private void requireCapacity() {
@@ -127,13 +139,22 @@ class ProjectAgentJobApi {
     @GetMapping("/{id}")
     Result get(@PathVariable long projectId, @PathVariable long id, HttpSession session) {
         var project = Project.of(ownerProject(projectId, session));
-        var work = jobs.work(project, id);
-        // The originating request remains the result handle when work continues in another job.
-        while ("handed_off".equals(work.job().status()) && work.job().nextJobId() != null) {
-            work = jobs.work(project, work.job().nextJobId());
-        }
+        var work = jobs.finalWork(project, id);
         String answer = "delivered".equals(work.job().status()) ? work.deliverable() : null;
-        return new Result(work.job(), answer, work.failure(), work.repositoryReview() ? RepositoryReviewReport.parse(answer) : null);
+        return new Result(work.job(), answer, work.failure(), jobs.usage(project, id), jobs.source(project, id),
+                work.repositoryReview() ? RepositoryReviewReport.parse(answer) : null);
+    }
+
+    @PostMapping("/{id}/cancel")
+    synchronized Result cancel(@PathVariable long projectId, @PathVariable long id, HttpSession session) {
+        var project = Project.of(ownerProject(projectId, session));
+        var run = new Run(project, id);
+        var task = pending.get(run);
+        if (task == null) throw new ApiFailure(HttpStatus.CONFLICT, "agentJob.conflict");
+        jobs.cancel(project, id);
+        task.cancel(true);
+        pending.remove(run, task);
+        return get(projectId, id, session);
     }
 
     @GetMapping("/{id}/detail")
@@ -153,9 +174,7 @@ class ProjectAgentJobApi {
 
     private Scope projectScope(long projectId, HttpSession session) {
         if (!(session.getAttribute("accountId") instanceof Long id)) throw ApiFailure.loginRequired();
-        var scope = access.forUser(id);
-        if (scope.project().id() != projectId) throw new ApiFailure(HttpStatus.NOT_FOUND, "agentJob.missing");
-        return scope;
+        return access.agentProject(access.forUser(id), projectId);
     }
 
     @PostConstruct

@@ -147,6 +147,8 @@ test('a desk distinguishes an empty list of assignments from another employee’
   assert.deepEqual(deskTasks(alice, alice, tasks), tasks);
   assert.deepEqual(deskTasks(bob, owner, tasks), []);
   assert.equal(deskTasks(alice, bob, tasks), null);
+  const selected = tasks.map(task => ({ ...task, reviewerId:bob.id }));
+  assert.deepEqual(deskTasks(alice, bob, selected), [selected[1]]);
   assert.deepEqual(deskTasks(alice, bob, tasks, true), [tasks[1]]);
   assert.equal(deskTasks(alice, bob, tasks.slice(0, 1), true), null);
   assert.equal(deskTasks(alice, undefined, tasks), null);

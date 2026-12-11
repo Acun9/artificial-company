@@ -42,6 +42,22 @@ ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS weekly_candidate boolean NOT NULL
 ALTER TABLE ac_member ALTER COLUMN username TYPE varchar(254);
 ALTER TABLE ac_member ADD COLUMN IF NOT EXISTS default_reviewer_id bigint REFERENCES ac_member(id);
 
+-- Human task ownership stays on the original project. An owner can run agents
+-- on each project in the company without duplicating the account.
+CREATE UNIQUE INDEX IF NOT EXISTS ac_member_company ON ac_member(id, company_id);
+CREATE TABLE IF NOT EXISTS ac_project_membership (
+    member_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    PRIMARY KEY (member_id, project_id, company_id),
+    FOREIGN KEY (member_id, company_id) REFERENCES ac_member(id, company_id),
+    FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id)
+);
+INSERT INTO ac_project_membership(member_id, project_id, company_id)
+SELECT m.id, p.id, m.company_id FROM ac_member m JOIN ac_project p ON p.company_id = m.company_id
+WHERE m.role = 'owner' OR m.project_id = p.id
+ON CONFLICT DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS ac_company_table_seat (
     company_id bigint NOT NULL REFERENCES ac_company(id),
     seat smallint NOT NULL CHECK (seat BETWEEN 1 AND 8),
@@ -86,15 +102,35 @@ CREATE TABLE IF NOT EXISTS ac_project_agent_job (
     CHECK ((completed_at IS NOT NULL) = (status IN ('succeeded', 'handed_off', 'delivered', 'failed'))),
     CHECK ((finished_at IS NOT NULL) = (status IN ('handed_off', 'delivered', 'failed'))),
     FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id),
-    FOREIGN KEY (human_caller_id, project_id, company_id) REFERENCES ac_member(id, project_id, company_id),
     FOREIGN KEY (parent_id, project_id, company_id) REFERENCES ac_project_agent_job(id, project_id, company_id),
     FOREIGN KEY (previous_id, project_id, company_id) REFERENCES ac_project_agent_job(id, project_id, company_id),
     UNIQUE (id, project_id, company_id)
 );
 
 CREATE INDEX IF NOT EXISTS ac_project_agent_job_scope ON ac_project_agent_job(company_id, project_id, id);
+ALTER TABLE ac_project_agent_job
+    DROP CONSTRAINT IF EXISTS ac_project_agent_job_human_caller_id_project_id_company_id_fkey,
+    DROP CONSTRAINT IF EXISTS ac_job_caller_membership,
+    ADD CONSTRAINT ac_job_caller_membership FOREIGN KEY (human_caller_id, project_id, company_id)
+        REFERENCES ac_project_membership(member_id, project_id, company_id);
+ALTER TABLE ac_company_table_seat ADD COLUMN IF NOT EXISTS client_key uuid;
+ALTER TABLE ac_company_table_seat ADD COLUMN IF NOT EXISTS job_id bigint REFERENCES ac_project_agent_job(id);
+CREATE UNIQUE INDEX IF NOT EXISTS ac_seat_request ON ac_company_table_seat(company_id, client_key);
+ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS usage_tracked boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS ac_model_call (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    job_id bigint NOT NULL REFERENCES ac_project_agent_job(id),
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    elapsed_ms bigint NOT NULL,
+    outcome varchar(16) NOT NULL,
+    input_tokens bigint,
+    cached_tokens bigint,
+    output_tokens bigint
+);
+CREATE INDEX IF NOT EXISTS ac_model_call_job ON ac_model_call(job_id);
 ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS lease_until timestamptz;
 ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS repository_review boolean NOT NULL DEFAULT false;
+ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS review_source text;
 ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS source_file varchar(512);
 CREATE INDEX IF NOT EXISTS ac_project_agent_job_lease ON ac_project_agent_job(lease_until) WHERE lease_until IS NOT NULL;
 
