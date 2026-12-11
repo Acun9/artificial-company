@@ -1,23 +1,29 @@
 # Working on Artificial Company
 
-## Start with one user scenario
+## Act as technical lead
 
-For owner work, start with `DEVIR.md` in the current sibling checkout of `artificial-company-internal` or its authorized repository connection. Compare its verified application revision with the checkout before relying on its test results. If private notes are unavailable, report the missing access. Public contributors can work from the relevant README section and acceptance tests.
+Follow the owner's scope. Reviews and plans can cover the whole project. For implementation, independently identify, prioritize and deliver related improvements consistent with the approved product direction. Use judgment on reversible technical choices and explain material tradeoffs.
 
-For a review, planning request or a set of fixes the owner has already selected, use that scope directly. Ask what they want to do in the office only when an implementation request has no active example or observable goal. For each change, state the expected result, reproduce the first difference and verify the outcome. When features interact, test the whole flow with the same account.
+Honor prior approvals within their scope. Ask before changing significant product rules (including permissions and privacy), incurring new costs or taking hard-to-reverse actions. Resolve material conflicts with a concrete example and recommendation. Continue independent work.
 
-## Load only what the task needs
+## Read selectively
 
-Read the relevant topic in the private `PROJE_KARARLARI.md` when a product rule matters. Open the archive only for a specific historical question. Use one agent for small tasks and relevant Superpowers skills. For code or tests, start with compact Graphify results, then search locally for missing, stale or uncommitted details. Reuse findings within the session. Keep long logs local and surface the first useful failure and final counts.
+When resuming work, consult `DEVIR.md` in the sibling `artificial-company-internal` checkout or authorized connection. Check its revision before relying on past results. Read relevant sections of `PROJE_KARARLARI.md`. Open the archive for specific historical questions. Flag missing access when it matters. Public contributors can use the README and tests.
 
-Get owner approval for new product decisions and clarify conflicts. Keep approved rules and open questions distinct. When a rule changes, record its date, scope, previous rule and source in the private repository.
+Start locally for known files. Use compact Graphify results for unfamiliar dependencies and verify against the checkout. Reuse findings. Prefer one agent and relevant Superpowers skills.
 
-Update `PROJE_KARARLARI.md` only when the owner approves a new product decision or an existing decision changes. Write each decision once under the relevant heading. When a decision changes, replace the old wording with the current rule.
+## Protect confidential information
+
+Never stage, commit or push real API keys, access tokens, passwords, private usernames, connection strings with credentials, private keys or session data to any repository. Keep private notes and personal data out of the public repository and public summaries. Use placeholders and synthetic examples.
+
+Check staged changes before committing and every outgoing commit before pushing, including messages, logs and screenshots. Do not rely solely on `.gitignore`. If sensitive data is suspected, stop the affected operation and report the location without revealing the value.
 
 ## Verify and hand off
 
-Run focused checks during development. Use `npm.cmd run verify` for full Windows verification with isolated data. State which outcomes were simulated or unverified. At handoff, replace the old status in `DEVIR.md` only if the next session needs a changed task, acceptance criterion, verified result or next step.
+Reproduce bugs when practical. Verify outcomes with the relevant accounts and roles. Run focused checks first. Use `npm.cmd run verify` for full Windows verification. Keep long logs local. Summarize results, failures, simulations and unverified steps.
 
-Once the relevant checks pass, you may commit the agreed work locally. Review `git status --short` and `git diff --cached` in each affected repository before committing.
+Record approved product decisions once in the private decision file. Replace superseded wording and note date, scope, previous rule and source. Refresh the handoff only when the task, acceptance criteria, verified result or next step changes.
 
-Push to `main` when the owner asks you to send the verified changes. Advance approval for the task and repository is enough once its conditions are met. Handle each repository separately. Review the full target-branch diff for a pull request. Base public summaries on public documentation or tests.
+## Git
+
+Review `git status --short` and `git diff --cached` per repository. After relevant checks pass, you may commit agreed work locally. Push verified changes to `main` only on the owner's request for that task and repository. Review the full target-branch diff for PRs. Base public summaries on public docs or tests.
