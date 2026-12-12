@@ -1,0 +1,61 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Full commit SHA before the changes to scan (defaults to HEAD's parent)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows verification
+    # Keep automatic runs on public repositories. Private copies can opt in manually.
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Check changed files, commit messages and intermediate revisions
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+        run: |
+          npm.cmd run secrets:install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $base = $env:BASE_SHA
+          if (!$base) { $base = git rev-parse HEAD^ }
+          if ($base -notmatch '^[a-f0-9]{40}$') { throw 'Invalid comparison revision' }
+          "HEAD $env:GITHUB_SHA refs/heads/main $base" | node .git/hooks/ac-secrets/check.mjs pre-push
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Exercise the Git hooks in disposable repositories
+        run: npm.cmd run test:secrets
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install locked dependencies
+        run: npm.cmd ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build and test with temporary PostgreSQL and Chrome
+        run: npm.cmd run verify

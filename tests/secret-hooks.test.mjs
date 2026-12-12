@@ -117,6 +117,18 @@ test('push refuses intermediate secrets and messages, allows clean updates and d
   ok(git('push', 'origin', ':refs/heads/other'));
 });
 
+test('blocks local instructions and database archives even when force-added', t => {
+  const {git, write} = fixture(t);
+  write('.gitignore', readFileSync(resolve('.gitignore'), 'utf8'));
+  for (const file of ['AGENTS.override.md', 'office.dump', 'office.backup', 'office.sql.gz']) {
+    write(file, 'Local data');
+    ok(git('check-ignore', '--', file));
+    ok(git('add', '--force', '--', file));
+    blocked(git('commit', '-m', 'Unintended local data'), /Sensitive file/);
+    ok(git('rm', '--cached', '--', file));
+  }
+});
+
 test('push rejects an annotated tag message and a sensitive file imported on a new branch', t => {
   const {dir, git, stage} = fixture(t);
   const remote = join(dir, 'remote.git');

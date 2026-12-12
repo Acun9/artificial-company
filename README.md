@@ -1,20 +1,35 @@
-# Artificial Company 0.5
+# Artificial Company
 
-Artificial Company is a local office for coordinating Codex agents and human teammates. Give a manager a text brief, follow the file from developer to tester, and open the final delivery. The office also supports read-only GitHub reviews and human tasks with submission and approval history.
+**0.5.0 · Early Preview** · Windows · English / Türkçe · [Source-available](LICENSE.md)
 
-## License
+Give a Codex manager a brief, watch a developer pass the file to a tester, and open the delivery at your desk. Artificial Company brings people and Codex agents into one local office.
 
-Artificial Company is source-available under the [Sustainable Use License 1.0](LICENSE.md). You can use and modify it for personal, non-commercial or internal business purposes. For example, an agency can use the office internally to prepare paid work for clients.
+![Two agents working beside a team in the local office, with the shared table in the center](docs/office.png)
 
-You may share the software or a modified version with others only free of charge and for non-commercial purposes. Include the license, preserve the notices and clearly identify any modifications. Selling copies or charging customers for access to a hosted office requires separate permission from the rights holders.
+[Watch the 42-second demo (WebM)](https://raw.githubusercontent.com/Acun9/artificial-company/main/docs/brief-to-delivery.webm) · [Start on Windows](#run-on-windows) · [Try a human task](#try-it-with-two-accounts) · [Send an agent brief](#get-your-first-agent-delivery)
 
-Third-party components retain their own licenses. The web build and JAR include the license texts for Three.js and DM Sans.
+The demo shows the actual interface with sample accounts and simulated agent responses. The manager receives a request for a three-step welcome guide, delegates the draft and returns it for review.
+
+## What you can try
+
+| Goal | Where to start |
+| --- | --- |
+| Assign work to a teammate, ask for changes and approve a revision | [Team and My tasks](#try-it-with-two-accounts) |
+| Follow an agent handoff and inspect model calls, elapsed time and reported tokens | [Project agent jobs](#get-your-first-agent-delivery) |
+| Check a finding against a current file or line range | [Read-only GitHub reviews](#github-repository-reviews) |
+| Recover your office in a separate local instance | [Backup and restore](#back-up-and-restore-the-local-office) |
+
+## Privacy and preview limits
+
+The Windows launcher serves the office on your computer. Keep it on loopback and use sample data first. Human tasks work without GitHub or Codex. Agent briefs and selected repository content can be sent to a model through the local Codex CLI and count toward your account usage.
+
+The automated suite simulates external integrations. Live Codex calls and private GitHub reviews still need end-to-end validation. Project switching currently applies to agent jobs. Human tasks stay on the original project. See [security guidance](SECURITY.md) before connecting a repository.
 
 ## Run on Windows
 
 Install JDK 17 or later, Maven, Node.js 22.12 or later, and the PostgreSQL server tools. Make sure `java`, `mvn`, `node` and `npm` are on your `PATH`. The launcher finds PostgreSQL in its standard Windows installation directory or on `PATH`.
 
-1. Double-click **Start.cmd** in the project folder. The first launch downloads dependencies and builds the app, so it needs an internet connection.
+1. [Download and extract the project](https://github.com/Acun9/artificial-company/archive/refs/heads/main.zip) or clone the repository. Double-click **Start.cmd** in the project folder. The first launch downloads dependencies and builds the app, so it needs an internet connection.
 2. When the console shows `Started ArtificialCompanyApplication`, open the [local office](http://127.0.0.1:8080).
 3. Keep the console open while you use the app. Press **Ctrl+C** there to stop it. The next time you run the launcher, choose **Sign in** to use your existing account.
 
@@ -193,3 +208,15 @@ npm.cmd run test:browser
 ```
 
 The browser test uses Chrome. If Chrome is installed in a different location, set `CHROME_PATH` to the full path to its executable. When you’re done, press **Ctrl+C** in the server console.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, checks and pull request guidelines. Report vulnerabilities [privately](SECURITY.md).
+
+## License
+
+Artificial Company is source-available under the [Sustainable Use License 1.0](LICENSE.md). You can use and modify it for personal, non-commercial or internal business purposes. For example, an agency can use the office internally to prepare paid work for clients.
+
+You may share the software or a modified version with others only free of charge and for non-commercial purposes. Include the license, preserve the notices and clearly identify any modifications. Selling copies or charging customers for access to a hosted office requires separate permission from the rights holders.
+
+Third-party components retain their own licenses. The web build and JAR include the license texts for Three.js and DM Sans. See [visual assets and branding](ASSETS.md) for details.

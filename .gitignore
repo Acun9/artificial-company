@@ -1,8 +1,12 @@
 .local/
+AGENTS.override.md
 node_modules/
 web/dist/
 target/
 *.log
+*.dump
+*.backup
+*.sql.gz
 
 # Local environment settings and PostgreSQL credentials
 .env

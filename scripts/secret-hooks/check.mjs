@@ -42,6 +42,7 @@ function checkPaths(names) {
     const file = name.split('/').at(-1);
     const env = /^\.env(?:\.|$)/i.test(file) && !/\.(example|sample|template)$/i.test(file);
     if (env || /(?:^|\/)\.local\//i.test(name)
+        || /^AGENTS\.override\.md$/i.test(file) || /\.(?:dump|backup|sql\.gz)$/i.test(file)
         || /^(?:db-password|\.pgpass|pgpass\.conf|credentials\.json|secrets\.json|id_rsa|id_ecdsa|id_ed25519)$/i.test(file)
         || /\.(?:key|pem|p12|pfx|jks|ppk)$/i.test(file)) {
       block('Sensitive file ' + JSON.stringify(name) + '. Keep it outside Git.');
