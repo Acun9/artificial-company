@@ -1140,7 +1140,10 @@ async function mutate(path, body, completed, form) {
     ? dialog.querySelector('.task-detail > .form-message') : null;
   working = true;
   ++requestNumber;
-  const controls = [...(form || root).querySelectorAll('button[type="submit"], button[data-action="logout"]')];
+  // Both roster forms share the same project. A change event during a save would be ignored.
+  const controls = originatingDialog?.kind === 'project-roster'
+    ? dialog.querySelectorAll('button:enabled, select[name="rosterProject"]:enabled')
+    : (form || root).querySelectorAll('button[type="submit"], button[data-action="logout"]');
   controls.forEach(control => { control.disabled = true; });
   document.querySelectorAll('[data-language], [data-manager-desks]').forEach(control => { control.disabled = true; });
   const output = form?.querySelector('.form-message');

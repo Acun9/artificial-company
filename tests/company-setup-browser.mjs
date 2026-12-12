@@ -118,9 +118,13 @@ test('without GitHub an owner saves a profile, checks Codex and configures a pro
     projects.push(project);
     return route.fulfill({ json: project });
   });
-  await page.route('**/api/company/projects/*/roster', route => {
+  const secondSave = Promise.withResolvers();
+  await page.route('**/api/company/projects/*/roster', async route => {
     const id = Number(new URL(route.request().url()).pathname.split('/').at(-2));
-    if (route.request().method() === 'POST') rosters.set(id, route.request().postDataJSON().roles);
+    if (route.request().method() === 'POST') {
+      if (id === 2) await secondSave.promise;
+      rosters.set(id, route.request().postDataJSON().roles);
+    }
     return route.fulfill({ json: { roles: rosters.get(id) ?? [] } });
   });
   await modal.getByRole('button', { name: 'Close', exact: true }).click();
@@ -136,6 +140,12 @@ test('without GitHub an owner saves a profile, checks Codex and configures a pro
   await modal.getByRole('option', { name: 'Second office' }).waitFor({ state: 'attached' });
   await modal.getByLabel('Tester', { exact: true }).fill('codex-test');
   await modal.getByRole('button', { name: 'Save', exact: true }).click();
+  try {
+    assert.ok(await modal.getByLabel('Project', { exact: true }).isDisabled(), 'cannot switch projects during a save');
+    assert.ok(await modal.getByRole('button', { name: 'Close', exact: true }).isDisabled());
+  } finally {
+    secondSave.resolve();
+  }
   await modal.getByLabel('Project', { exact: true }).selectOption({ label: 'Office' });
   await page.waitForFunction(() => document.querySelector('input[name="manager"]')?.value === 'codex-lead');
   assert.equal(await modal.getByLabel('Tester', { exact: true }).inputValue(), '');
