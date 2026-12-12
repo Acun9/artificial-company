@@ -11,6 +11,8 @@ target/
 !.env*.sample
 !.env*.template
 db-password
+credentials.json
+secrets.json
 .pgpass
 pgpass.conf
 

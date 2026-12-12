@@ -1,0 +1,36 @@
+title = "Artificial Company local secret checks"
+
+[extend]
+useDefault = true
+
+# Short values in configuration, JSON and source literals may have low entropy.
+[[rules]]
+id = "office-credential"
+description = "Literal credential or private login"
+regex = '''(?im)(?:^|[^\w])(?:[\w.-]+[._-])?(?:pass(?:word|wd)|pwd|user(?:name)?|api[_-]?key|(?:client[_-]?)?secret|(?:(?:auth|access|refresh)[_-]?)?token|session[_-]?id)["']?[ \t]*[:=][ \t]*["']([^"'$\x60<>\r\n]{3,})["']'''
+secretGroup = 1
+[[rules.allowlists]]
+regexes = ['''(?i)^(?:example|placeholder|dummy|your[_-].*|replace[_-]?me|change[_-]?me|redacted|\*+)$''']
+
+[[rules]]
+id = "office-setting"
+description = "Unquoted credential in configuration"
+regex = '''(?im)^[ \t]*(?:export[ \t]+)?(?:[\w.-]+[._-])?(?:pass(?:word|wd)|pwd|user(?:name)?|api[_-]?key|(?:client[_-]?)?secret|(?:(?:auth|access|refresh)[_-]?)?token|session[_-]?id)[ \t]*[:=][ \t]*([a-z0-9_+!@#%&./=-]{3,})[ \t]*\r?$'''
+secretGroup = 1
+[[rules.allowlists]]
+regexes = ['''(?i)^(?:example|placeholder|dummy|your[_-].*|replace[_-]?me|change[_-]?me|redacted|null|true|false|process\.env\..*)$''']
+
+[[rules]]
+id = "office-connection"
+description = "Connection URL with embedded credentials"
+regex = '''(?i)[a-z][a-z0-9+.-]*://[^\s/:@<>]+:[^\s/@<>$]+@'''
+
+[[rules]]
+id = "office-authorization"
+description = "Authorization header"
+regex = '''(?i)\b(?:bearer|basic)[ \t]+[a-z0-9_+./=-]{12,}'''
+
+[[rules]]
+id = "office-private-key"
+description = "Private key header"
+regex = '''-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----'''

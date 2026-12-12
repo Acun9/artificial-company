@@ -146,6 +146,14 @@ try { npm.cmd run test:pilot } finally { $env:PGPASSWORD = $previousPassword }
 
 The rehearsal creates sample accounts and simulates the end of a weekly term in the test database. Use a fresh reviewer username on each run.
 
+## Protect local commits and pushes
+
+On Windows x64, run `npm.cmd run secrets:install` from the project root after cloning and again after hook updates. The installer downloads [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) when needed and checks both SHA-256 digests. It installs copies under the repository's Git hooks directory. It leaves custom hooks and configured hook paths alone. To protect another local checkout, pass its root as the last argument, for example `npm.cmd run secrets:install -- ../another-checkout`.
+
+The checks run offline on staged changes, commit messages and pushes. Push checks cover every outgoing commit, including earlier versions subsequently deleted, and annotated tag messages. When a branch has no known remote base, the check covers its reachable history. Run `npm.cmd run secrets:check` for a manual staged check. Run `npm.cmd run test:secrets` for integration tests with temporary local repositories.
+
+If blocked, remove the value from all affected commits before retrying. Keep credentials outside Git and use placeholders in examples. Local hooks can miss sensitive content, particularly in images and binary files. Review the staged changes and outgoing commits yourself. Each clone needs its own installation.
+
 ## Run the tests
 
 For full verification on Windows, install the dependencies with `npm.cmd ci` and run `npm.cmd run verify` with Chrome installed. The script builds the app, runs Java and PostgreSQL tests, checks the office and browser flows, and runs the pilot with separate data. It starts temporary local servers and removes its test cluster afterward. No live GitHub account or model call is required.

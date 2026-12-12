@@ -16,7 +16,7 @@ Start locally for known files. Use compact Graphify results for unfamiliar depen
 
 Never stage, commit or push real API keys, access tokens, passwords, private usernames, connection strings with credentials, private keys or session data to any repository. Keep private notes and personal data out of the public repository and public summaries. Use placeholders and synthetic examples.
 
-Check staged changes before committing and every outgoing commit before pushing, including messages, logs and screenshots. Do not rely solely on `.gitignore`. If sensitive data is suspected, stop the affected operation and report the location without revealing the value.
+Review staged changes and every outgoing commit, including messages, logs and screenshots. Install local checks with `npm.cmd run secrets:install` on Windows x64. Run `npm.cmd run secrets:check` to check the index. Never bypass a failed check. If sensitive data is suspected, stop the affected operation and report the location without revealing the value.
 
 ## Verify and hand off
 
