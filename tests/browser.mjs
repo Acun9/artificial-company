@@ -408,7 +408,8 @@ async function expectHistoryAfterReload(page, language) {
   assert.equal(await dialog.getByRole('link', { name: revisedEvidence }).getAttribute('href'), revisedEvidence);
 }
 
-test('the owner and employee share the office layout and follow tasks at their desks', { timeout: 180_000 }, async t => {
+// Several sessions render the office in software on hosted runners. Keep each action bounded separately.
+test('the owner and employee share the office layout and follow tasks at their desks', { timeout: 360_000 }, async t => {
   await mkdir(screenshotDir, { recursive: true });
   const browser = await chromium.launch({
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
