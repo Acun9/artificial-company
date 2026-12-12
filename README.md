@@ -6,7 +6,7 @@ Give a Codex manager a brief, watch a developer pass the file to a tester, and o
 
 ![Two agents working beside a team in the local office, with the shared table in the center](docs/office.png)
 
-[Watch the 42-second demo (WebM)](https://raw.githubusercontent.com/Acun9/artificial-company/main/docs/brief-to-delivery.webm) · [Start on Windows](#run-on-windows) · [Try a human task](#try-it-with-two-accounts) · [Send an agent brief](#get-your-first-agent-delivery)
+[Download the 42-second demo (WebM, 1 MB)](https://raw.githubusercontent.com/Acun9/artificial-company/main/docs/brief-to-delivery.webm) · [Start on Windows](#run-on-windows) · [Try a human task](#try-it-with-two-accounts) · [Send an agent brief](#get-your-first-agent-delivery)
 
 The demo shows the actual interface with sample accounts and simulated agent responses. The manager receives a request for a three-step welcome guide, delegates the draft and returns it for review.
 

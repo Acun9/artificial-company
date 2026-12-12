@@ -36,7 +36,10 @@ async function scanner(cache) {
 function hooksAt(cwd) {
   const git = (...args) => spawnSync('git', args, {cwd, encoding:'utf8', windowsHide:true});
   const root = git('rev-parse', '--show-toplevel');
-  if (root.status !== 0 || realpathSync(root.stdout.trim()) !== realpathSync(cwd)) throw new Error('Expected a Git working tree root');
+  // Git expands Windows short names even when TEMP uses an 8.3 path.
+  if (root.status !== 0 || realpathSync.native(root.stdout.trim()) !== realpathSync.native(cwd)) {
+    throw new Error('Expected a Git working tree root');
+  }
   if (git('config', '--get', 'core.hooksPath').status !== 1) throw new Error('Existing core.hooksPath preserved. Check it before installing.');
   const common = git('rev-parse', '--path-format=absolute', '--git-common-dir');
   if (common.status !== 0) throw new Error('Git directory not found');

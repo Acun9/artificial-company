@@ -56,6 +56,16 @@ function fixture(t) {
   return {dir, git, setup, write, stage};
 }
 
+test('the installer accepts a Windows short path for the root and rejects a subdirectory', t => {
+  const {dir} = fixture(t);
+  const short = ok(run(dir, 'powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8; (New-Object -ComObject Scripting.FileSystemObject).GetFolder((Get-Location).Path).ShortPath'));
+  const setup = path => run(process.cwd(), process.execPath, install, path);
+  ok(setup(short));
+  const nested = mkdtempSync(join(dir, 'nested-'));
+  assert.notEqual(setup(nested).status, 0);
+});
+
 test('commit checks the index and message without printing values or blocking placeholders', t => {
   const {git, stage, write} = fixture(t);
   stage('safe file.txt', 'credential ' + token);
