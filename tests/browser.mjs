@@ -532,7 +532,7 @@ async function officeSessions(t) {
 
 const team = ['Sam', 'Casey', 'Morgan Lee', 'Jo', 'Riley'];
 
-async function staffedOffice(t, { approved = false, colleagues = 0 } = {}) {
+async function staffedOffice(t, { approved = false, colleagues = 0, trackPickup = false } = {}) {
   const sessions = await officeSessions(t);
   const { newPage, password, suffix, employeeUser } = sessions;
   const owner = await newPage('en-US');
@@ -556,6 +556,7 @@ async function staffedOffice(t, { approved = false, colleagues = 0 } = {}) {
     await post(owner, `tasks/${id}/review`, { version:1, decision:'approve', reason:approvalReason });
   }
   await employee.addInitScript(() => localStorage.setItem('artificial-company.language', 'tr'));
+  if (trackPickup) await installTripClock(employee);
   await Promise.all([owner.goto('/'), employee.goto('/')]);
   await Promise.all([employeeDesk(owner).waitFor(), employeeDesk(employee).waitFor()]);
   return { ...sessions, owner, employee, office:owner.locator('.office-panel'), employeeOffice:employee.locator('.office-panel'),
@@ -694,8 +695,33 @@ test('an uncached avatar pose falls back to software and recovers after WebGL co
     'the same avatar pose uses WebGL again after the context is restored');
 });
 
+async function installTripClock(page) {
+  await page.emulateMedia({ reducedMotion:'no-preference' });
+  await page.clock.install();
+}
+
+async function pauseTripClock(page) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+}
+
+// File pickup lasts 2.5 seconds. Sample the return trip explicitly, even when
+// software rendering takes longer than the entire animation on a hosted runner.
+async function checkPickup(page, name, count, trigger) {
+  const pickup = page.waitForResponse(async response =>
+    new URL(response.url()).pathname === '/api/state' && response.ok()
+    && (await response.json()).filePickups.some(item => item.files === count));
+  await trigger();
+  await pickup;
+  await page.clock.fastForward(1700);
+  await employeeDesk(page, name).and(page.locator(`[data-carrying-files="${count}"]`)).waitFor();
+  await page.clock.fastForward(1000);
+  await employeeDesk(page, name).and(page.locator(`[data-desk-files="${count}"][data-carrying-files="0"]`)).waitFor();
+  await page.clock.resume();
+}
+
 test('both desks follow a task through a submission conflict, revision and approval', { timeout: 100_000 }, async t => {
-  const { owner, employee, office, employeeOffice, ownerDialog, employeeDialog, expectConflict } = await staffedOffice(t);
+  const { owner, employee, office, ownerDialog, employeeDialog, expectConflict } =
+    await staffedOffice(t, { trackPickup:true });
   const employeeWebGL = await employee.evaluateHandle(() => window.officeWebGLContext);
   await employeeDesk(employee).focus();
   await assignTask(owner, title, employeeName);
@@ -730,9 +756,9 @@ test('both desks follow a task through a submission conflict, revision and appro
   await employeeDialog.getByRole('button', { name: 'Göreve başla', exact: true }).click();
   await expectStatus(employee, 'Çalışılıyor');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
-  await employee.getByRole('button', { name: 'Panoyu kapat', exact: true }).click();
-  await employeeOffice.locator('[data-carrying-files="1"]').waitFor();
-  await employeeOffice.locator('[data-desk-files="1"]').waitFor();
+  await pauseTripClock(employee);
+  await checkPickup(employee, employeeName, 1, () =>
+    employee.getByRole('button', { name:'Panoyu kapat', exact:true }).click());
   await openBoard(employee);
   await taskButton(employee).click();
   await expectStatus(employee, 'Çalışılıyor');
@@ -1350,15 +1376,20 @@ test('a worktable pickup carries two files together and leaves a colleague’s f
     await post(owner, 'tasks', { title, assigneeId: snapshot.members.find(person => person.name === member).id,
       dueDate: '2027-01-15', reviewerId: snapshot.user.id });
   }
+  await installTripClock(owner);
+  await pauseTripClock(owner);
   await owner.goto('/');
   const stack = owner.locator('.office-miniature');
   await stack.waitFor();
   await assign('First pickup', 'Can');
   await owner.evaluate(() => window.dispatchEvent(new Event('focus')));
   await owner.locator('[data-desk-kind="owner"][data-carrying-files="1"]').waitFor();
+  await owner.clock.fastForward(2600);
   await assign('Second pickup', 'Can');
   await assign('Waiting for Ece', 'Ece');
   await post(worker, 'login', workerLogin);
+  await installTripClock(worker);
+  await pauseTripClock(worker);
   await worker.goto('/');
   await openBoard(worker);
   const dialog = worker.getByRole('dialog');
@@ -1375,18 +1406,12 @@ test('a worktable pickup carries two files together and leaves a colleague’s f
   assert.deepEqual(before.filePickups, []);
   assert.equal(before.workFiles.reduce((total, files) => total + files.waiting, 0), 3);
   const avatar = employeeDesk(worker, 'Can');
-  // The owner's periodic refresh may start the trip before the worker's next frame.
-  // Watch both windows from the moment the board closes.
-  async function collectFiles() {
-    await worker.getByRole('button', { name: 'Close board', exact: true }).click();
-    await avatar.and(worker.locator('[data-carrying-files="2"]')).waitFor();
+  await checkPickup(worker, 'Can', 2, () =>
+    worker.getByRole('button', { name:'Close board', exact:true }).click());
+  await checkPickup(owner, 'Can', 2, async () => {
     await owner.bringToFront();
     await owner.evaluate(() => window.dispatchEvent(new Event('focus')));
-  }
-  await Promise.all([
-    employeeDesk(owner, 'Can').and(owner.locator('[data-carrying-files="2"]')).waitFor(),
-    collectFiles(),
-  ]);
+  });
   await stack.and(owner.locator('[data-waiting-files="1"]')).waitFor();
   await assign('Resume after closing', 'Can');
   await worker.bringToFront();
