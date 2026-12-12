@@ -704,7 +704,11 @@ test('the owner and employee share the office layout and follow tasks at their d
   }
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await employeeDesk(employee).focus();
+  // Establish focus in the active window before testing its survival across updates.
+  await employee.bringToFront();
+  const ownDesk = employeeDesk(employee);
+  await ownDesk.focus();
+  await ownDesk.and(employee.locator(':focus')).waitFor();
   await owner.bringToFront();
   await employeeDesk(owner).click();
   await office.locator('.desk-caption').getByRole('button', { name: 'Default reviewer' }).click();
@@ -721,7 +725,6 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDesk(owner, team[0]).locator('[data-status="assigned"]').waitFor();
   await employee.bringToFront();
   await employeeDesk(employee).locator('[data-status="assigned"]').waitFor();
-  const ownDesk = employeeDesk(employee);
   assert.equal(await ownDesk.evaluate(desk => desk === document.activeElement), true);
   const signals = ownDesk.locator('.desk-signal');
   assert.deepEqual((await signals.evaluateAll(items => items.map(item => item.dataset.status))).sort(), ['approved', 'assigned']);
@@ -1213,12 +1216,19 @@ test('a worktable pickup carries two files together and leaves a colleague’s f
   assert.equal(before.tasks.filter(task => task.status === 'working').length, 2);
   assert.deepEqual(before.filePickups, []);
   assert.equal(before.workFiles.reduce((total, files) => total + files.waiting, 0), 3);
-  await worker.getByRole('button', { name: 'Close board', exact: true }).click();
   const avatar = employeeDesk(worker, 'Can');
-  await avatar.and(worker.locator('[data-carrying-files="2"]')).waitFor();
-  await owner.bringToFront();
-  await owner.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await employeeDesk(owner, 'Can').and(owner.locator('[data-carrying-files="2"]')).waitFor();
+  // The owner's periodic refresh may start the trip before the worker's next frame.
+  // Watch both windows from the moment the board closes.
+  async function collectFiles() {
+    await worker.getByRole('button', { name: 'Close board', exact: true }).click();
+    await avatar.and(worker.locator('[data-carrying-files="2"]')).waitFor();
+    await owner.bringToFront();
+    await owner.evaluate(() => window.dispatchEvent(new Event('focus')));
+  }
+  await Promise.all([
+    employeeDesk(owner, 'Can').and(owner.locator('[data-carrying-files="2"]')).waitFor(),
+    collectFiles(),
+  ]);
   await stack.and(owner.locator('[data-waiting-files="1"]')).waitFor();
   await assign('Resume after closing', 'Can');
   await worker.bringToFront();
