@@ -42,9 +42,78 @@ class ProjectAgentJobsTest {
                 assertEquals(tag + " draft", jobs.finalWork(project, root.id()).deliverable());
                 assertEquals(owner.user().id(), jobs.finalWork(project, root.id()).job().recipient().id());
                 assertEquals(2, jobs.usage(project, root.id()).calls());
-                assertEquals(2, jobs.list(project).size());
+                assertEquals(2, jobs.list(selected).size());
                 assertThrows(ApiFailure.class, () -> jobs.work(project.equals(alpha) ? beta : alpha, root.id()));
             }
+        });
+    }
+
+    @Test
+    void onlyGrantedMembersCanReadTextAcrossDelegationAndHandoff() {
+        withDatabase(db -> {
+            var jobs = new ProjectAgentJobs(db);
+            var project = createProject(db);
+            var owner = accessFor(db, project);
+            var employee = employeeFor(db, project);
+            var peer = employeeFor(db, project);
+            var manager = new RosterRole("manager", 0);
+            var dev = new RosterRole("developer", 1);
+            var tester = new RosterRole("tester", 2);
+            addRoster(db, project, manager, "lead");
+            addRoster(db, project, dev, "dev");
+            addRoster(db, project, tester, "qa");
+            var root = jobs.requestManagerBrief(owner, "Write a checklist");
+            jobs.start(project, root.id());
+            var draft = jobs.requestChild(project, root.id(), manager, dev, "Draft", new Display("Dev", "Editor", "icon"));
+            jobs.start(project, draft.id());
+            jobs.succeed(project, draft.id(), "Plan");
+            var check = jobs.handoff(project, draft.id(), tester, "Verify", new Display("QA", null, null));
+            jobs.start(project, check.id());
+            jobs.succeed(project, check.id(), "Three steps");
+            jobs.deliver(project, check.id());
+            assertThrows(ApiFailure.class, () -> jobs.detailWork(employee, root.id()));
+            assertTrue(jobs.list(employee).stream().noneMatch(Job::canReadDetail));
+            allowText(db, employee, true);
+            assertTrue(jobs.list(employee).stream().allMatch(Job::canReadDetail));
+            assertNull(jobs.list(employee).get(1).pluginName());
+            assertEquals("Draft", jobs.detailWork(employee, draft.id()).input());
+            assertEquals("Three steps", jobs.detailWork(employee, check.id()).deliverable());
+            assertThrows(ApiFailure.class, () -> jobs.detailWork(peer, check.id()));
+            allowText(db, employee, false);
+            assertThrows(ApiFailure.class, () -> jobs.detailWork(employee, check.id()));
+            assertEquals("Three steps", jobs.detailWork(owner, check.id()).deliverable());
+        });
+    }
+
+    @Test
+    void sharingAnotherProjectLeavesUnclassifiedHistoryAndHumanMembershipPrivate() {
+        withDatabase(db -> {
+            var alpha = createProject(db);
+            var beta = addProject(db, alpha.companyId());
+            var access = new OfficeAccess(db, false);
+            var jobs = new ProjectAgentJobs(db);
+            var owner = access.agentProject(accessFor(db, alpha), beta.projectId());
+            var employee = employeeFor(db, alpha);
+            addRoster(db, beta, new RosterRole("manager", 0), "lead");
+            long legacy = db.queryForObject("""
+                    INSERT INTO ac_project_agent_job(company_id, project_id, human_caller_id, roster_role,
+                        roster_position, model, input, name) VALUES (?, ?, ?, 'manager', 0, 'lead', 'Old brief', 'Lead')
+                    RETURNING id
+                    """, Long.class, beta.companyId(), beta.projectId(), owner.user().id());
+            var text = jobs.requestManagerBrief(owner, "Shared instructions");
+            assertThrows(ApiFailure.class, () -> access.agentProject(employee, beta.projectId()));
+            db.update("INSERT INTO ac_project_text_reader(member_id, project_id, company_id) VALUES (?, ?, ?)",
+                    employee.user().id(), beta.projectId(), beta.companyId());
+            var reader = access.agentProject(employee, beta.projectId());
+            assertEquals("Shared instructions", jobs.detailWork(reader, text.id()).input());
+            assertEquals("Old brief", jobs.detailWork(owner, legacy).input());
+            assertThrows(ApiFailure.class, () -> jobs.detailWork(reader, legacy));
+            assertEquals(alpha.projectId(), access.forUser(employee.user().id()).project().id());
+            assertEquals(1, db.queryForObject("SELECT count(*) FROM ac_project_membership WHERE member_id = ?",
+                    Integer.class, employee.user().id()));
+            allowText(db, reader, false);
+            assertThrows(ApiFailure.class, () -> jobs.detailWork(reader, text.id()));
+            assertThrows(ApiFailure.class, () -> access.agentProject(employee, beta.projectId()));
         });
     }
 
@@ -207,8 +276,8 @@ class ProjectAgentJobsTest {
             assertEquals(new Participant("human", human.user().id()), parent.caller());
             assertEquals("queued", parent.status());
             assertEquals("codex-developer", jobs.work(project, parent.id()).model());
-            assertTrue(jobs.list(otherProject).isEmpty());
-            assertTrue(jobs.list(siblingProject).isEmpty());
+            assertTrue(jobs.list(accessFor(db, otherProject)).isEmpty());
+            assertTrue(jobs.list(new OfficeAccess(db, false).agentProject(human, siblingProject.projectId())).isEmpty());
             assertThrows(ApiFailure.class, () -> jobs.start(otherProject, parent.id()));
             assertThrows(ApiFailure.class, () -> jobs.start(siblingProject, parent.id()));
             assertThrows(ApiFailure.class, () -> jobs.deliver(project, parent.id()));
@@ -373,6 +442,15 @@ class ProjectAgentJobsTest {
             assertEquals("src/format.py", verified.job().sourceFile());
             assertTrue(verified.input().startsWith("Verify the finding against the current file."));
             assertEquals(followUp.id(), verified.job().caller().id());
+            var reader = employeeFor(db, project);
+            allowText(db, reader, true);
+            for (long privateId : List.of(completedReview.id(), followUp.id(), verified.job().id())) {
+                assertThrows(ApiFailure.class, () -> jobs.detailWork(reader, privateId));
+                var visible = jobs.list(reader).stream().filter(j -> j.id() == privateId).findFirst().orElseThrow();
+                assertFalse(visible.canReadDetail());
+                assertNull(visible.sourceFile());
+            }
+            assertEquals("src/format.py", jobs.detailWork(human, verified.job().id()).job().sourceFile());
             assertTrue(verified.deliverable().contains("Not confirmed"));
             assertTrue(verified.deliverable().contains("upper()"));
             var malformedFollowUp = jobs.requestReviewFollowUp(human, completedReview.id(), 1);
@@ -446,6 +524,22 @@ class ProjectAgentJobsTest {
         long project = db.queryForObject("INSERT INTO ac_project (company_id, name) VALUES (?, 'Test') RETURNING id",
                 Long.class, company);
         return new Project(company, project);
+    }
+
+    private OfficeAccess.Scope employeeFor(JdbcTemplate db, Project project) {
+        long id = db.queryForObject("""
+                INSERT INTO ac_member (company_id, project_id, name, username, password_hash, role)
+                VALUES (?, ?, 'Employee', ?, 'unused', 'employee') RETURNING id
+                """, Long.class, project.companyId(), project.projectId(), UUID.randomUUID() + "@example.test");
+        db.update("INSERT INTO ac_project_membership(member_id, project_id, company_id) VALUES (?, ?, ?)",
+                id, project.projectId(), project.companyId());
+        return new OfficeAccess(db, false).forUser(id);
+    }
+
+    private void allowText(JdbcTemplate db, OfficeAccess.Scope employee, boolean allowed) {
+        db.update(allowed ? "INSERT INTO ac_project_text_reader(member_id, project_id, company_id) VALUES (?, ?, ?)"
+                        : "DELETE FROM ac_project_text_reader WHERE member_id = ? AND project_id = ? AND company_id = ?",
+                employee.user().id(), employee.project().id(), employee.company().id());
     }
 
     private OfficeAccess.Scope accessFor(JdbcTemplate db, Project project) {

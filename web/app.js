@@ -185,6 +185,28 @@ function taskRow(task) {
     ${statusBadge(task.status)}<span class="chevron">${icon('chevron')}</span></button>`;
 }
 
+function sharedTextPanel() {
+  if (state.user.role === 'owner' || !state.textProjects?.length) return '';
+  const projects = state.textProjects.slice();
+  const home = state.project;
+  const selected = agentProject().id;
+  const shared = projects.some(project => project.id === selected);
+  if (!projects.some(project => project.id === home.id)) projects.unshift(home);
+  const jobs = (state.agentJobs ?? []).filter(canReadAgentTask).reverse();
+  return `<section class="panel shared-text">
+    <header class="panel-heading">${panelTitle('agents', t.sharedText, jobs.length)}</header>
+    <div class="form-stack">
+      <div class="text-projects">${projects.map(project => `<button type="button" class="btn secondary" data-text-project="${project.id}"
+        aria-pressed="${project.id === selected}">${html(distinguishName(project, projects, item => item.name))}</button>`).join(' ')}</div>
+      ${jobs.length ? `<ul class="team-list">${jobs.map(job => `<li class="person-row">
+        <strong>${html(job.name)} · #${job.id}</strong>
+        <button type="button" class="btn secondary" data-action="agent-job-activity" data-agent-job="${job.id}">
+          ${html(t.jobStatuses[job.status])} · ${t.agentJobDetails}</button></li>`).join('')}</ul>`
+        : `<p class="muted">${shared ? t.emptyText : t.selectSharedProject}</p>`}
+    </div>
+  </section>`;
+}
+
 function taskPanel() {
   const tasks = state.tasks;
   const owner = state.user.role === 'owner';
@@ -192,7 +214,7 @@ function taskPanel() {
   return `<section class="panel task-panel"><header class="panel-heading">${panelTitle('tasks', t.projectTasks, tasks.length)}
     ${page === 'office' && tasks.length ? `<button type="button" class="text-button" data-page="tasks">${t.allTasks} ${icon('arrow')}</button>` : ''}</header>
     ${tasks.length ? `<div class="task-list">${(page === 'office' ? tasks.slice(0, 4) : tasks).map(taskRow).join('')}</div>` :
-      `<div class="empty-state"><span class="empty-icon">${icon('tasks')}</span><div><strong>${t.noTasks}</strong><p>${emptyMessage}</p></div></div>`}</section>`;
+      `<div class="empty-state"><span class="empty-icon">${icon('tasks')}</span><div><strong>${t.noTasks}</strong><p>${emptyMessage}</p></div></div>`}</section>${sharedTextPanel()}`;
 }
 
 function officePanel() {
@@ -480,6 +502,16 @@ async function refreshProjectJob(details) {
   if (output.innerHTML !== message) output.innerHTML = message;
 }
 
+function textAccessControls(readers = []) {
+  return `<section class="form-stack"><h3>${t.textAccess}</h3>
+    ${readers.length ? `<p class="muted">${t.textAccessHelp}</p>
+      ${readers.map(reader => `<form data-form="text-access" data-reader="${reader.id}">
+        <div class="person-row text-reader"><strong>${html(reader.name)} · #${reader.id}</strong>
+        ${submit(reader.allowed ? t.revokeText : t.grantText, 'secondary')}</div>
+        ${formMessage()}</form>`).join('')}` : `<p class="muted">${t.textAccessEmpty}</p>`}
+    </section>`;
+}
+
 function projectRosterDialog(details) {
   const roles = details.roles;
   return `${dialogHeader(t.projectRoster)}<div class="modal-body form-stack">
@@ -493,6 +525,7 @@ function projectRosterDialog(details) {
         `<li>${html(item.name)} · ${html(item.model)}</li>`).join('')}</ul>` : ''}
       ${formMessage()}${submit(t.saveReviewer, 'primary', details.cliStatus === 'ready' ? '' : 'disabled')}
     </form>
+    ${textAccessControls(details.textReaders)}
     <form class="form-stack" data-form="roster-project-create">${field('name', t.rosterNewProject, 'text', 'maxlength="100"')}
       ${formMessage()}${submit(t.rosterCreateProject, 'secondary')}</form></div>`;
 }
@@ -824,22 +857,31 @@ function agentJobSuccessor(job) {
   return job.status === 'handed_off' && state.agentJobs?.find(item => item.id === job.nextJobId);
 }
 
+function canReadAgentTask(job) {
+  return job && (state.user.role === 'owner' || job.canReadDetail === true);
+}
+
 function relatedAgentTasks(job) {
   const successor = agentJobSuccessor(job);
-  const handoff = successor ? button('open-agent-job-successor', `${t.agentJobOpenTask}: ${html(successor.name)}`, 'file', 'secondary') : '';
-  const children = state.agentJobs.filter(child => child.parentJobId === job.id);
+  const handoff = canReadAgentTask(successor) ? button('open-agent-job-successor', `${t.agentJobOpenTask}: ${html(successor.name)}`, 'file', 'secondary') : '';
+  const children = state.agentJobs.filter(child => child.parentJobId === job.id && canReadAgentTask(child));
   return handoff + children.map(child => `<button type="button" class="btn secondary" data-action="open-agent-child"
     data-child-id="${Number(child.id)}">${t.agentJobSubtask} · ${html(child.name)} · ${html(t.jobStatuses[child.status])}</button>`).join('');
 }
 
 function agentJobActivity({ job, detail, deliveryOpen }) {
+  if (!canReadAgentTask(job)) {
+    return `${dialogHeader(job.name, agentProject().name)}
+      <div class="modal-body"><p data-agent-task-status aria-live="polite">${html(t.jobStatuses[job.status])}</p>
+        <p class="muted">${t.privateAgentJob}</p></div>`;
+  }
   const caller = job.caller;
   const assignedBy = caller?.kind === 'agent' ? state.agentJobs?.find(item => item.id === caller.id)?.name
     : caller?.kind === 'human' ? state.members.find(member => member.id === caller.id)?.name
     : caller?.kind === 'roster' ? t.rosterManager : null;
   return `${dialogHeader(job.name, agentProject().name)}
     <div class="modal-body"><dl>
-      <dt>${html(t.agentJobSourceFile)}</dt><dd>${html(job.sourceFile || t.agentJobNoSourceFile)}</dd>
+      ${state.user.role === 'owner' ? `<dt>${html(t.agentJobSourceFile)}</dt><dd>${html(job.sourceFile || t.agentJobNoSourceFile)}</dd>` : ''}
       <dt>${html(t.agentJobAssignedBy)}</dt><dd>${html(assignedBy || t.agentJobUnknownCaller)}</dd>
     </dl>
     ${detail ? `<p data-agent-task-status aria-live="polite">${html(t.jobStatuses[job.status])}</p><dl>
@@ -884,7 +926,7 @@ function openDialog(details, trigger) {
 
 function matchingButton(container, original) {
   if (!original?.dataset) return null;
-  for (const key of ['task', 'action', 'page', 'board', 'auth', 'desk', 'help', 'score', 'agentParent', 'agentReview', 'agentPermission']) {
+  for (const key of ['task', 'textProject', 'agentJob', 'action', 'page', 'board', 'auth', 'desk', 'help', 'score', 'agentParent', 'agentReview', 'agentPermission']) {
     if (original.dataset[key] === undefined) continue;
     const attribute = key.replace(/[A-Z]/g, char => '-' + char.toLowerCase());
     const buttons = container.querySelectorAll(`button[data-${attribute}]`);
@@ -989,8 +1031,8 @@ function applyState(next) {
   } else if (activeDialog?.kind === 'office-layout') {
     dialog.querySelector('[data-manager-desks]').value = String(next.managerDeskCount);
   } else if (activeDialog?.kind === 'agent-job-activity') {
-    const current = sameWorkspace && next.agentJobs?.find(job => job.id === activeDialog.job.id);
-    if (!current) closeDialog();
+    const current = sameAgents && next.agentJobs?.find(job => job.id === activeDialog.job.id);
+    if (!current || canReadAgentTask(current) !== canReadAgentTask(activeDialog.job)) closeDialog();
     else {
       const links = dialog.querySelector('[data-agent-task-links]');
       activeDialog.job = current;
@@ -1081,7 +1123,16 @@ async function sync() {
   const ticket = ++requestNumber;
   const requestLanguage = language;
   try {
-    let next = await api(agentStatePath(agentProject()?.id));
+    let next;
+    try {
+      next = await api(agentStatePath(agentProject()?.id));
+    } catch (error) {
+      // A grant may have been revoked while a shared project was selected.
+      if (ticket !== requestNumber || error.status !== 404 || state?.user.role !== 'employee'
+          || agentProject().id === state.project.id) throw error;
+      if (activeDialog?.kind === 'agent-job-activity') closeDialog();
+      next = await api('state');
+    }
     if (!state && ticket === requestNumber && next.workFiles?.some(files => files.memberId === next.user.id && files.pending)) {
       const { restored } = await api('office/desk-files/restore', {});
       if (restored) next = await api('state');
@@ -1140,7 +1191,7 @@ async function mutate(path, body, completed, form) {
     ? dialog.querySelector('.task-detail > .form-message') : null;
   working = true;
   ++requestNumber;
-  // Both roster forms share the same project. A change event during a save would be ignored.
+  // Roster forms share the same project. A change event during a save would be ignored.
   const controls = originatingDialog?.kind === 'project-roster'
     ? dialog.querySelectorAll('button:enabled, select[name="rosterProject"]:enabled')
     : (form || root).querySelectorAll('button[type="submit"], button[data-action="logout"]');
@@ -1324,6 +1375,18 @@ document.addEventListener('click', async event => {
     return;
   }
   if (target.dataset.action === 'retry') { sync(); return; }
+  if (target.dataset.textProject && state?.user.role === 'employee') {
+    working = true;
+    try {
+      await selectAgentProject(Number(target.dataset.textProject));
+    } catch (error) {
+      if (error.status === 404 || error.status === 401) await sync();
+      else notify(error.key, error.message);
+    } finally {
+      working = false;
+    }
+    return;
+  }
   if (target.dataset.action === 'agent-job-activity') {
     const job = state?.agentJobs?.find(item => item.id === Number(target.dataset.agentJob));
     if (job) openDialog({ kind:'agent-job-activity', job }, target);
@@ -1338,14 +1401,16 @@ document.addEventListener('click', async event => {
     if (target.dataset.action === 'open-agent-child') {
       selected = state.agentJobs.find(job => job.parentJobId === details.job.id && job.id === Number(target.dataset.childId));
     }
-    if (!selected) return;
+    if (!canReadAgentTask(selected)) return;
     const previousId = details.job.id;
     const projectId = agentProject().id;
     target.disabled = true;
     try {
       const detail = await api(`company/projects/${projectId}/jobs/${selected.id}/detail`);
-      if (activeDialog === details && details.job.id === previousId && agentProject()?.id === projectId) {
-        details.job = state.agentJobs.find(job => job.id === selected.id) ?? selected;
+      const current = state?.agentJobs?.find(job => job.id === selected.id);
+      if (activeDialog === details && details.job.id === previousId && agentProject()?.id === projectId
+          && canReadAgentTask(current)) {
+        details.job = current;
         details.detail = detail;
         details.deliveryOpen = openDelivery && detail.deliverable != null;
         renderDialog(details);
@@ -1353,7 +1418,12 @@ document.addEventListener('click', async event => {
       }
     } catch (error) {
       if (error.status === 401) showAuth(true);
-      else if (activeDialog === details) notify(error.key, error.message);
+      else if (activeDialog === details) {
+        if (error.status === 403 || error.status === 404) {
+          closeDialog();
+          await sync();
+        } else notify(error.key, error.message);
+      }
     } finally {
       target.disabled = false;
     }
@@ -1377,9 +1447,9 @@ document.addEventListener('click', async event => {
     try {
       const projects = await api('company/projects');
       const projectId = agentProject().id;
-      const { roles } = await api(`company/projects/${projectId}/roster`);
+      const { roles, textReaders } = await api(`company/projects/${projectId}/roster`);
       const { status: cliStatus } = await api('company/codex-cli/status', {});
-      openDialog({ kind: 'project-roster', projects, projectId, roles, cliStatus }, target);
+      openDialog({ kind: 'project-roster', projects, projectId, roles, textReaders, cliStatus }, target);
     } catch (error) {
       if (error.status === 401) showAuth(true);
       else notify(error.key, error.message);
@@ -1631,6 +1701,16 @@ document.addEventListener('submit', async event => {
     }, form);
     return;
   }
+  if (kind === 'text-access' && activeDialog?.kind === 'project-roster') {
+    const details = activeDialog;
+    const reader = details.textReaders.find(item => item.id === Number(form.dataset.reader));
+    if (!reader) return;
+    mutate(`company/projects/${details.projectId}/text-readers/${reader.id}`, { allowed: !reader.allowed }, saved => {
+      reader.allowed = saved.allowed;
+      form.querySelector('button[type="submit"]').textContent = reader.allowed ? t.revokeText : t.grantText;
+    }, form);
+    return;
+  }
   if (kind === 'project-roster' || kind === 'roster-project-create') {
     const details = activeDialog;
     if (details.kind !== 'project-roster') return;
@@ -1638,7 +1718,8 @@ document.addEventListener('submit', async event => {
       mutate('company/projects', { name: data.name }, async project => {
         await selectAgentProject(project.id);
         details.projects.push(project);
-        Object.assign(details, { roles: [], projectId: project.id });
+        const textReaders = (details.textReaders ?? []).map(reader => ({ ...reader, allowed:false }));
+        Object.assign(details, { roles: [], textReaders, projectId: project.id });
         renderDialog(details);
       }, form);
     } else if (details.cliStatus === 'ready') {

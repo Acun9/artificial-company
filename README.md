@@ -1,6 +1,6 @@
 # Artificial Company
 
-**0.5.0 · Early Preview** · Windows · English / Türkçe · [Source-available](LICENSE.md)
+**0.5.1 · Early Preview** · Windows · English / Türkçe · [Source-available](LICENSE.md)
 
 Give a Codex manager a brief, watch a developer pass the file to a tester, and open the delivery at your desk. Artificial Company brings people and Codex agents into one local office.
 
@@ -16,6 +16,7 @@ The demo shows the actual interface with sample accounts and simulated agent res
 | --- | --- |
 | Assign work to a teammate, ask for changes and approve a revision | [Team and My tasks](#try-it-with-two-accounts) |
 | Follow an agent handoff and inspect model calls, elapsed time and reported tokens | [Project agent jobs](#get-your-first-agent-delivery) |
+| Share text jobs with selected employees | [Project roster and My tasks](#share-text-jobs) |
 | Check a finding against a current file or line range | [Read-only GitHub reviews](#github-repository-reviews) |
 | Recover your office in a separate local instance | [Backup and restore](#back-up-and-restore-the-local-office) |
 
@@ -23,7 +24,7 @@ The demo shows the actual interface with sample accounts and simulated agent res
 
 The Windows launcher serves the office on your computer. Keep it on loopback and use sample data first. Human tasks work without GitHub or Codex. Agent briefs and selected repository content can be sent to a model through the local Codex CLI and count toward your account usage.
 
-The automated suite simulates external integrations. Live Codex calls and private GitHub reviews still need end-to-end validation. Project switching currently applies to agent jobs. Human tasks stay on the original project. See [security guidance](SECURITY.md) before connecting a repository.
+The automated suite simulates external integrations. A separate live Codex CLI check completed a manager-to-developer-to-tester handoff in a sample project. Live GitHub reviews still need end-to-end validation. Project switching currently applies to agent jobs. Human tasks stay on the original project. See [security guidance](SECURITY.md) before connecting a repository.
 
 ## Run on Windows
 
@@ -45,6 +46,14 @@ To build the JAR from a fresh copy, run `npm.cmd ci`, then `npm.cmd run build`, 
 4. Open the result to see the delivery, model calls and elapsed model time across the job and its subtasks. Reported input tokens include the cached portion. A dash means a count is unavailable. **Cancel job** stops pending work and keeps completed deliveries. A normal brief allows up to eight calls. Each call has a two-minute timeout.
 
 Choose another project in **Project roster** to switch the agent jobs and their history in the current tab. Human tasks stay on the account’s original project. The eight seats at the shared table belong to the company. Selecting a worker in the seating form uses no model calls.
+
+### Share text jobs
+
+In **Project roster**, select a project and find **Text job access**. Choose **Grant access** beside an employee. Each change takes effect immediately for that project. New projects start with no readers. Employees can follow activity and status in their home office without this permission.
+
+The employee can open **My tasks → Shared text jobs**, select a project and open a job, even after the robot leaves. Access covers the instructions and deliveries of all text briefs created in that project from version 0.5.1 onward, including earlier briefs from this version, subtasks and handoffs. Keep sensitive content out of shared briefs. Human task assignments stay in the original project.
+
+Only the owner can read older unclassified jobs, GitHub reviews, follow-up findings, source paths and model usage. **Revoke access** blocks further reads. The employee’s open job closes on the next refresh. Copies already read or saved remain with the reader.
 
 ## Optional GitHub setup
 
@@ -83,7 +92,7 @@ For a local appeal trial, set `AC_TRIAL_APPEAL_REVIEWER` to a separate employee 
 
 Sign in to the local Codex CLI, then open the shared worktable as the company owner. In **Project roster**, configure a manager and the other Codex models for the project. Open **Project agent jobs**, enter a text brief, and select **Send to manager**. The configured manager chooses the first worker from that project’s roster. Workers can delegate to a child job or hand work to a successor from the same roster. Open the job from the same panel to follow progress and read its text deliverable or failure. The manager can also add a named Codex developer to the current project through a brief. The new developer appears in **Project roster** and can receive work from that project.
 
-Jobs appear in the office when they are called. A robot enters through the door in the middle of the left wall, collects a file at its caller’s desk and works in an available spot around the sub-agent table. After completion it carries the file to the recipient, which can be another agent. After one minute without work, the robot visits the upper-right lounge to recharge or refill water. After five idle minutes it leaves through the same door. When plugin metadata is available for a job, the office shows it with the robot or station.
+Jobs appear in the office when they are called. A robot enters through the door in the middle of the left wall, collects a file at its caller’s desk and works in an available spot around the sub-agent table. After completion it carries the file to the recipient, which can be another agent. After one minute without work, the robot visits the upper-right lounge to recharge or refill water. After five idle minutes it leaves through the same door. When plugin metadata is available for a job, the owner sees it with the robot or station.
 
 In legacy prototype offices, select the sub-agent table in the left workspace to open **Agents**. Employees can request an agent there. The company owner and active weekly managers can grant or revoke creation permission and approve or reject pending requests from the same desk. Employees with creation permission can create their own agents directly. Requests from a parent agent always require their own approval. A pending or rejected request occupies no personal desk.
 
@@ -195,6 +204,8 @@ For focused checks use these commands.
 - `npm run build` followed by `node --test --test-name-pattern "the project worktable sends" tests/browser.mjs` checks the brief, job progress and result in Chrome with simulated agent job responses.
 - `npm run build` followed by `node --test tests/company-setup-browser.mjs` checks the setup guide in Chrome using a simulated OAuth redirect.
 - `node --test tests/start-local.test.mjs` checks the Windows launcher’s data-directory protection.
+
+Each browser test creates its own sessions. To rerun just the project access check against a separate test office, use `node --test --test-name-pattern "the owner grants and revokes" tests/browser.mjs`.
 
 The API and browser tests create company, employee and task records. Start a separate instance for them from the project folder.
 

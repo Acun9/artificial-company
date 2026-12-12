@@ -98,10 +98,10 @@ try {
     $env:AC_DB_USER = 'ac_local'
     $env:AC_DB_PASSWORD = $databasePassword
     Write-Host ""
-    Write-Host "Artificial Company 0.5  |  http://127.0.0.1:$Port"
+    Write-Host "Artificial Company 0.5.1  |  http://127.0.0.1:$Port"
     Write-Host 'When you see "Started ArtificialCompanyApplication", open the address above in your browser.'
     Write-Host 'Press Ctrl+C to stop.'
-    & java.exe '-Dfile.encoding=UTF-8' -jar (Join-Path $projectRoot 'target\artificial-company-0.5.0.jar')
+    & java.exe '-Dfile.encoding=UTF-8' -jar (Join-Path $projectRoot 'target\artificial-company-0.5.1.jar')
     Assert-Exit 'The server exited unexpectedly'
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red

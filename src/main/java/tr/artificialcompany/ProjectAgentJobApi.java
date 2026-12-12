@@ -159,7 +159,7 @@ class ProjectAgentJobApi {
 
     @GetMapping("/{id}/detail")
     Detail detail(@PathVariable long projectId, @PathVariable long id, HttpSession session) {
-        var work = jobs.work(Project.of(projectScope(projectId, session)), id);
+        var work = jobs.detailWork(projectScope(projectId, session), id);
         String expectedDelivery = work.repositoryReview() ? "repository_review"
                 : work.job().sourceFile() != null ? "finding_verification" : "text";
         String delivered = "delivered".equals(work.job().status()) ? work.deliverable() : null;

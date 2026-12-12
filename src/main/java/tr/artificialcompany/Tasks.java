@@ -51,6 +51,10 @@ class Tasks {
     public State state(long userId, Long agentProjectId) {
         Scope scope = access.forUser(userId);
         Scope agentScope = access.agentProject(scope, agentProjectId);
+        var visibleJobs = agentJobs.list(agentScope);
+        if (!scope.isOwner() && agentScope.project().id() != scope.project().id()) {
+            visibleJobs = visibleJobs.stream().filter(ProjectAgentJobs.Job::canReadDetail).toList();
+        }
         List<Member> members = db.query("""
                 SELECT id, name, role, default_reviewer_id FROM ac_member WHERE company_id = ? AND project_id = ? ORDER BY id
                 """, (rs, row) -> new Member(rs.getLong("id"), rs.getString("name"), rs.getString("role"),
@@ -64,7 +68,7 @@ class Tasks {
                 members, tasks, help.list(scope), performance.list(scope),
                 scoreReviews.list(scope), agents.desks(scope), agents.ownRequests(scope), agents.controls(scope), weeklyRoles,
                 access.candidacy(scope), access.weeklyRanking(scope), weeklySelection.appearance(scope, weeklyRoles),
-                recentFilePickups(scope), workFiles(scope), agentScope.project(), agentJobs.list(ProjectAgentJobs.Project.of(agentScope)),
+                recentFilePickups(scope), workFiles(scope), agentScope.project(), access.textProjects(scope), visibleJobs,
                 agentJobs.tableSeats(scope.company().id()));
     }
 

@@ -25,7 +25,7 @@ class ProjectAgentJobs {
     private static final String SNAPSHOT_COLUMNS = """
             j.id, j.human_caller_id, j.manager_position, j.parent_id, j.previous_id, next.id AS next_id,
             j.roster_role, j.roster_position, j.name, j.plugin_name, j.plugin_icon, j.status,
-            j.created_at, j.started_at, j.completed_at, j.finished_at, j.source_file
+            j.created_at, j.started_at, j.completed_at, j.finished_at, j.source_file, j.text_job
             """;
 
     record Project(long companyId, long projectId) {
@@ -71,7 +71,7 @@ class ProjectAgentJobs {
             return rs.getLong("job_id");
         }, project.companyId(), request.clientKey());
         if (!existing.isEmpty()) return existing.get(0);
-        long id = requestManager(scope, "Seat a worker at the shared table", false).id();
+        long id = requestManager(scope, "Seat a worker at the shared table", JobKind.SEATING).id();
         start(project, id);
         finishSeating(project, id, request);
         release(project, id);
@@ -134,8 +134,8 @@ class ProjectAgentJobs {
     record Job(long id, Participant caller, Long parentJobId, Long previousJobId, Long nextJobId,
                String rosterRole, int rosterPosition, String name, String pluginName, String pluginIcon,
                String status, Instant createdAt, Instant startedAt, Instant completedAt, Instant finishedAt,
-               Participant recipient, String sourceFile) {}
-    record Work(Job job, String model, String input, String deliverable, String failure, boolean repositoryReview) {}
+               Participant recipient, String sourceFile, boolean canReadDetail) {}
+    record Work(Job job, String model, String input, String deliverable, String failure, boolean repositoryReview, boolean textJob) {}
     record ReviewFinding(long repositoryId, RosterRole reviewer, RepositoryReviewReport.Finding finding, String selection) {}
     private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
 
@@ -193,9 +193,35 @@ class ProjectAgentJobs {
         this.db = db;
     }
 
-    List<Job> list(Project project) {
+    private enum Access {
+        OWNER, TEXT, STATUS;
+
+        boolean canRead(boolean textJob) {
+            return this == OWNER || this == TEXT && textJob;
+        }
+    }
+
+    private Access access(Scope scope) {
+        if (scope.isOwner()) return Access.OWNER;
+        boolean granted = db.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM ac_project_text_reader
+                    WHERE company_id = ? AND project_id = ? AND member_id = ?)
+                """, Boolean.class, scope.company().id(), scope.project().id(), scope.user().id());
+        return granted ? Access.TEXT : Access.STATUS;
+    }
+
+    List<Job> list(Scope scope) {
+        var access = access(scope);
         return db.query("SELECT " + SNAPSHOT_COLUMNS + JOBS + " ORDER BY j.id",
-                (rs, index) -> snapshot(rs, origin(rs)), project.companyId(), project.projectId());
+                (rs, index) -> snapshot(rs, origin(rs), access), scope.company().id(), scope.project().id());
+    }
+
+    Work detailWork(Scope scope, long id) {
+        var work = work(Project.of(scope), id);
+        if (!access(scope).canRead(work.textJob())) {
+            throw new ApiFailure(HttpStatus.FORBIDDEN, "agentJob.private");
+        }
+        return work;
     }
 
     Work work(Project project, long id) {
@@ -214,18 +240,18 @@ class ProjectAgentJobs {
     public Job requestHuman(Scope scope, RosterRole target, String input, Display display) {
         var project = Project.of(scope);
         lock(project);
-        return insert(project, new Origin(scope.user().id(), null), null, null, target, input, display);
+        return insert(project, new Origin(scope.user().id(), null), null, null, target, input, display, false);
     }
 
     @Transactional
     public Job requestManagerBrief(Scope scope, String brief) {
-        return requestManager(scope, brief, false);
+        return requestManager(scope, brief, JobKind.TEXT);
     }
 
     @Transactional
     public Job requestRepositoryReview(Scope scope, long repositoryId) {
         if (repositoryId <= 0) throw ApiFailure.invalid("repositoryReview.missing");
-        return requestManager(scope, "Repository review #" + repositoryId, true);
+        return requestManager(scope, "Repository review #" + repositoryId, JobKind.REVIEW);
     }
 
     @Transactional
@@ -235,7 +261,7 @@ class ProjectAgentJobs {
                 Follow up on the selected finding from repository review job #%d.
                 File: %s
                 Finding: %s
-                """.formatted(reviewId, finding.file(), finding.summary()), false);
+                """.formatted(reviewId, finding.file(), finding.summary()), JobKind.FOLLOW_UP);
     }
 
     ReviewFinding reviewFinding(Scope scope, long reviewId, Integer findingIndex) {
@@ -258,7 +284,9 @@ class ProjectAgentJobs {
                 finding, selection);
     }
 
-    private Job requestManager(Scope scope, String brief, boolean review) {
+    private enum JobKind { TEXT, SEATING, REVIEW, FOLLOW_UP }
+
+    private Job requestManager(Scope scope, String brief, JobKind kind) {
         scope.requireOwner();
         requireContent(brief, 8_000);
         var project = Project.of(scope);
@@ -266,12 +294,12 @@ class ProjectAgentJobs {
         var manager = roster(project).stream().filter(role -> role.role().equals("manager"))
                 .findFirst().orElseThrow(ProjectAgentJobs::missing);
         var job = insert(project, new Origin(scope.user().id(), null), null, null, manager, brief,
-                new Display(rosterModel(project, manager), null, null));
+                new Display(rosterModel(project, manager), null, null), kind == JobKind.TEXT);
         db.update("""
                 UPDATE ac_project_agent_job
                 SET lease_until = clock_timestamp() + interval '30 seconds', repository_review = ?
                 WHERE id = ?
-                """, review, job.id());
+                """, kind == JobKind.REVIEW, job.id());
         return job;
     }
 
@@ -295,7 +323,7 @@ class ProjectAgentJobs {
         lock(project);
         if (manager == null || !"manager".equals(manager.role())) throw missing();
         rosterModel(project, manager);
-        return insert(project, new Origin(null, manager.position()), null, null, target, input, display);
+        return insert(project, new Origin(null, manager.position()), null, null, target, input, display, false);
     }
 
     @Transactional
@@ -322,7 +350,7 @@ class ProjectAgentJobs {
         var job = caller.work().job();
         if (!new RosterRole(job.rosterRole(), job.rosterPosition()).equals(expectedCaller)
                 || !caller.work().model().equals(rosterModel(project, expectedCaller))) throw missing();
-        var child = insert(project, caller.origin(), callerId, null, target, input, display);
+        var child = insert(project, caller.origin(), callerId, null, target, input, display, caller.work().textJob());
         update(project, callerId, "status = 'waiting'");
         return child;
     }
@@ -362,7 +390,7 @@ class ProjectAgentJobs {
         if (!current.work().model().equals(rosterModel(project, new RosterRole(job.rosterRole(), job.rosterPosition())))) {
             throw missing();
         }
-        var next = insert(project, current.origin(), job.parentJobId(), id, target, input, display);
+        var next = insert(project, current.origin(), job.parentJobId(), id, target, input, display, current.work().textJob());
         update(project, id, "status = 'handed_off', finished_at = clock_timestamp()");
         return next;
     }
@@ -442,7 +470,7 @@ class ProjectAgentJobs {
     }
 
     private Job insert(Project project, Origin origin, Long parentId, Long previousId, RosterRole target,
-                       String input, Display display) {
+                       String input, Display display, boolean textJob) {
         String model = rosterModel(project, target);
         requireContent(input, 32_768);
         if (display == null) throw ApiFailure.invalid("agentJob.invalid");
@@ -451,11 +479,11 @@ class ProjectAgentJobs {
         String pluginIcon = OfficeFields.text(display.pluginIcon(), "name", 200, false);
         long id = db.queryForObject("""
                 INSERT INTO ac_project_agent_job (company_id, project_id, human_caller_id, manager_position,
-                    parent_id, previous_id, roster_role, roster_position, model, input, name, plugin_name, plugin_icon, source_file, usage_tracked)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, true) RETURNING id
+                    parent_id, previous_id, roster_role, roster_position, model, input, name, plugin_name, plugin_icon, source_file, usage_tracked, text_job)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, true, ?) RETURNING id
                 """, Long.class, project.companyId(), project.projectId(), origin.humanId(), origin.managerPosition(),
                 parentId, previousId, target.role(), target.position(), model, input, name, pluginName, pluginIcon,
-                display.sourceFile());
+                display.sourceFile(), textJob && display.sourceFile() == null);
         return work(project, id).job();
     }
 
@@ -484,8 +512,8 @@ class ProjectAgentJobs {
                         + JOBS + " AND j.id = ?",
                 (rs, index) -> {
                     var origin = origin(rs);
-                    return new Record(origin, new Work(snapshot(rs, origin), rs.getString("model"), rs.getString("input"),
-                            rs.getString("deliverable"), rs.getString("failure"), rs.getBoolean("repository_review")));
+                    return new Record(origin, new Work(snapshot(rs, origin, Access.OWNER), rs.getString("model"), rs.getString("input"),
+                            rs.getString("deliverable"), rs.getString("failure"), rs.getBoolean("repository_review"), rs.getBoolean("text_job")));
                 }, project.companyId(), project.projectId(), id).stream().findFirst().orElseThrow(ProjectAgentJobs::missing);
     }
 
@@ -502,7 +530,8 @@ class ProjectAgentJobs {
         return new Origin(rs.getObject("human_caller_id", Long.class), rs.getObject("manager_position", Integer.class));
     }
 
-    private static Job snapshot(ResultSet rs, Origin origin) throws SQLException {
+    private static Job snapshot(ResultSet rs, Origin origin, Access access) throws SQLException {
+        boolean owner = access == Access.OWNER;
         Long parent = rs.getObject("parent_id", Long.class);
         Long previous = rs.getObject("previous_id", Long.class);
         Long next = rs.getObject("next_id", Long.class);
@@ -515,9 +544,10 @@ class ProjectAgentJobs {
             default -> null;
         };
         return new Job(rs.getLong("id"), caller, parent, previous, next, rs.getString("roster_role"),
-                rs.getInt("roster_position"), rs.getString("name"), rs.getString("plugin_name"), rs.getString("plugin_icon"),
+                rs.getInt("roster_position"), rs.getString("name"), owner ? rs.getString("plugin_name") : null, owner ? rs.getString("plugin_icon") : null,
                 status, timestamp(rs, "created_at"), timestamp(rs, "started_at"), timestamp(rs, "completed_at"),
-                timestamp(rs, "finished_at"), recipient, rs.getString("source_file"));
+                timestamp(rs, "finished_at"), recipient, owner ? rs.getString("source_file") : null,
+                access.canRead(rs.getBoolean("text_job")));
     }
 
     private static Instant timestamp(ResultSet rs, String column) throws SQLException {

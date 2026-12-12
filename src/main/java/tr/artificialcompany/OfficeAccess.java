@@ -49,9 +49,23 @@ class OfficeAccess {
                 ), id).stream().findFirst().orElseThrow(ApiFailure::loginRequired);
     }
 
+    List<Named> textProjects(Scope home) {
+        if (home.isOwner()) return List.of();
+        return db.query("""
+                SELECT p.id, p.name FROM ac_project_text_reader r JOIN ac_project p
+                ON p.id = r.project_id AND p.company_id = r.company_id
+                WHERE r.company_id = ? AND r.member_id = ? ORDER BY p.id
+                """, (rs, row) -> new Named(rs.getLong(1), rs.getString(2)), home.company().id(), home.user().id());
+    }
+
     Scope agentProject(Scope home, Long projectId) {
         if (projectId == null || home.project().id() == projectId) return home;
-        if (home.isOwner()) {
+        if (!home.isOwner()) {
+            for (var project : textProjects(home)) {
+                if (project.id() == projectId) return new Scope(home.user(), home.company(), project,
+                        home.managerDeskCount(), home.username(), home.weeklyCandidate());
+            }
+        } else {
             var project = db.query("""
                     SELECT p.id, p.name FROM ac_project p JOIN ac_project_membership m
                     ON m.project_id = p.id AND m.company_id = p.company_id

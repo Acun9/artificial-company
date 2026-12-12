@@ -155,6 +155,7 @@ test('only the owner can create projects and the project list stays in the compa
   for (const [i, roster] of [first, second].entries()) {
     assert.deepEqual(await owner('GET', route(projects[i].id)), {
       roles: roster.roles.map((role, position) => ({ ...role, position })), seatMembers,
+      textReaders: [{ ...seatMembers[1], allowed:false }],
     });
   }
 });
@@ -209,6 +210,40 @@ test('one owner uses both project managers with separate histories and shared se
     await other('GET', jobs(b) + '/' + results[0] + '/detail', undefined, 404);
     await other('POST', jobs(b) + '/seats', { clientKey:randomUUID(), name:'Wrong' }, 404);
   }
+  const homeJob = jobs(a) + '/' + results[1];
+  await employee('GET', homeJob + '/detail', undefined, 403);
+  await employee('GET', homeJob, undefined, 403);
+  const employeeJob = (await employee('GET', state(a))).agentJobs[0];
+  assert.equal(employeeJob.status, 'delivered');
+  assert.equal(employeeJob.canReadDetail, false);
+  const memberId = (await employee('GET', '/state')).user.id;
+  const permission = project => '/company/projects/' + project.id + '/text-readers/' + memberId;
+  await employee('POST', permission(a), { allowed:true }, 403);
+  await outsider('POST', permission(a), { allowed:true }, 404);
+  const foreignMember = (await outsider('GET', '/state')).user;
+  await owner('POST', '/company/projects/' + b.id + '/text-readers/' + foreignMember.id, { allowed:true }, 404);
+  assert.deepEqual((await employee('GET', '/state')).textProjects, []);
+  await owner('POST', permission(b), { allowed:true });
+  const shared = await employee('GET', state(b));
+  assert.deepEqual(shared.project, a);
+  assert.deepEqual(shared.agentProject, b);
+  assert.deepEqual(shared.textProjects, [b]);
+  assert.deepEqual(shared.agentJobs, []);
+  await employee('GET', jobs(b) + '/' + results[0], undefined, 403);
+  await employee('GET', jobs(b) + '/' + results[0] + '/detail', undefined, 403);
+  await employee('GET', '/company/projects/' + b.id + '/roster', undefined, 403);
+  await owner('POST', permission(b), { allowed:false });
+  await employee('GET', state(b), undefined, 404);
+  await owner('POST', permission(a), {}, 400);
+  await owner('POST', permission(a), { allowed:true });
+  const readers = async () => (await owner('GET', '/company/projects/' + a.id + '/roster')).textReaders;
+  assert.deepEqual(await readers(), [{ id:memberId, name:'Can', allowed:true }]);
+  // Seating, usage and other projects stay private even with text access.
+  await employee('GET', homeJob + '/detail', undefined, 403);
+  await employee('GET', homeJob, undefined, 403);
+  await employee('GET', state(b), undefined, 404);
+  await owner('POST', permission(a), { allowed:false });
+  assert.equal((await readers())[0].allowed, false);
   await employee('POST', jobs(a) + '/seats', { clientKey:randomUUID(), name:'Wrong' }, 403);
   await owner('POST', jobs(a) + '/seats', { clientKey:randomUUID(), name:'Bad', memberId:alpha.user.id }, 400);
   for (let i = 0; i < 6; i++) {

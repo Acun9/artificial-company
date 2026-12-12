@@ -70,6 +70,54 @@ test('a staffed office shares the worktable and sends an idle agent to the loung
   await page.getByRole('button',{name:'Project roster',exact:true}).waitFor();
 });
 
+test('an employee sees agent status and loses an open text delivery when access is revoked', async t => {
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath:process.env.CHROME_PATH } : { channel:'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL:'https://office.test', reducedMotion:'reduce' });
+  await serveOfficeBuild(page);
+  const owner = { id:1, name:ownerName, role:'owner' };
+  const employee = { id:2, name:employeeName, role:'employee' };
+  const job = { id:9, name:'Developer', status:'delivered', canReadDetail:false,
+    createdAt:new Date(Date.now()-20000).toISOString(), finishedAt:new Date(Date.now()-5000).toISOString(),
+    caller:{kind:'human',id:1}, recipient:{kind:'human',id:1} };
+  await page.route('**/api/state', route => route.fulfill({ json:{
+    user:employee, members:[owner,employee], company:{id:1,name:'Office'}, project:{id:2,name:'Office'},
+    textProjects:job.canReadDetail ? [{id:2,name:'Office'}] : [],
+    tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}, agents:[], agentJobs:[job],
+  } }));
+  await page.route('**/api/profile', route => route.fulfill({json:{required:false,card:{}}}));
+  let requests = 0;
+  await page.route('**/api/company/projects/2/jobs/9/detail', route => {
+    requests++;
+    return route.fulfill({json:{instruction:'Prepare the guide', expectedDelivery:'text', deliverable:'Welcome aboard'}});
+  });
+  await page.goto('/');
+  const robot = page.locator('[data-agent-job="9"]');
+  const dialog = page.getByRole('dialog');
+  await robot.click();
+  assert.equal(await dialog.getByRole('button', {name:'Task details'}).count(), 0);
+  await dialog.getByText('Delivered', {exact:true}).waitFor();
+  assert.equal(requests, 0);
+  await dialog.getByRole('button', {name:'Close', exact:true}).click();
+  job.canReadDetail = true;
+  await page.reload();
+  await openBoard(page);
+  await page.getByRole('button', {name:'Delivered · Task details'}).click();
+  await dialog.getByRole('button', {name:'Task details'}).click();
+  await dialog.getByText('Prepare the guide').waitFor();
+  await dialog.getByRole('button', {name:'Open delivery'}).click();
+  await dialog.getByText('Welcome aboard').waitFor();
+  job.canReadDetail = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await page.getByText('Welcome aboard').count(), 0);
+  assert.equal(await page.getByText('Shared text jobs').count(), 0);
+  await page.getByRole('button', {name:'Close board'}).click();
+  await robot.click();
+  assert.equal(await dialog.getByRole('button', {name:'Task details'}).count(), 0);
+});
+
 test('the project worktable sends a brief to the manager and reviews a selected GitHub repository', async t => {
   const browser = await chromium.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
@@ -412,15 +460,15 @@ async function expectHistoryAfterReload(page, language) {
 }
 
 // Several sessions render the office in software on hosted runners. Keep each action bounded separately.
-test('the owner and employee share the office layout and follow tasks at their desks', { timeout: 360_000 }, async t => {
+async function officeSessions(t) {
   const browser = await chromium.launch({
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
   t.after(() => browser.close());
   const errors = [];
-  let expectedConflict;
-  async function newSession(locale) {
+  let expectedConflict, revokedProject;
+  async function newPage(locale) {
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 1000 }, locale });
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
@@ -452,12 +500,22 @@ test('the owner and employee share the office layout and follow tasks at their d
       if (message.location().url.endsWith('/api/state') && message.text().includes('401')) return;
       // The employee first signs in with an incorrect password to check the localized error.
       if (message.location().url.endsWith('/api/login') && message.text().includes('401')) return;
+      if (revokedProject && message.location().url.endsWith('/api/state?agentProjectId=' + revokedProject)
+          && message.text().includes('status of 404')) {
+        revokedProject = undefined;
+        return;
+      }
       if (message.location().url === expectedConflict && message.text().includes('status of 409')) {
         expectedConflict = undefined;
         return;
       }
       errors.push(message.text() + ' (' + message.location().url + ')');
     });
+    return page;
+  }
+
+  async function newSession(locale) {
+    const page = await newPage(locale);
     await page.goto('/');
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     assert.equal(await page.getByRole('combobox', { name: 'Language', exact: true }).inputValue(), 'en');
@@ -467,6 +525,45 @@ test('the owner and employee share the office layout and follow tasks at their d
   const password = randomBytes(18).toString('hex');
   const employeeUser = 'ipek_' + suffix + '@example.org';
 
+  t.after(() => assert.deepEqual(errors, []));
+  return { browser, newPage, newSession, suffix, password, employeeUser,
+    expectRevocation(id) { revokedProject = id; }, expectConflict(url) { expectedConflict = url; } };
+}
+
+const team = ['Sam', 'Casey', 'Morgan Lee', 'Jo', 'Riley'];
+
+async function staffedOffice(t, { approved = false, colleagues = 0 } = {}) {
+  const sessions = await officeSessions(t);
+  const { newPage, password, suffix, employeeUser } = sessions;
+  const owner = await newPage('en-US');
+  const employee = await newPage('tr-TR');
+  async function post(page, path, data) {
+    const response = await page.request.post('/api/' + path, { data });
+    assert.equal(response.ok(), true, path + ' returned ' + response.status());
+    return response.json();
+  }
+  await post(owner, 'register', {
+    company:'Cedar Studio', project:projectName, name:ownerName, username:randomUUID(), password,
+  });
+  const { id:assigneeId } = await post(owner, 'members', { name:employeeName, email:employeeUser, password });
+  await post(employee, 'login', { email:employeeUser, password });
+  for (const [index, name] of team.slice(0, colleagues).entries()) {
+    await post(owner, 'members', { name, email:'employee' + index + '_' + suffix + '@example.org', password });
+  }
+  if (approved) {
+    const { id } = await post(owner, 'tasks', { title, description, assigneeId, dueDate:'2027-01-15' });
+    await post(employee, `tasks/${id}/submit`, { version:0, evidence:revisedEvidence });
+    await post(owner, `tasks/${id}/review`, { version:1, decision:'approve', reason:approvalReason });
+  }
+  await employee.addInitScript(() => localStorage.setItem('artificial-company.language', 'tr'));
+  await Promise.all([owner.goto('/'), employee.goto('/')]);
+  await Promise.all([employeeDesk(owner).waitFor(), employeeDesk(employee).waitFor()]);
+  return { ...sessions, owner, employee, office:owner.locator('.office-panel'), employeeOffice:employee.locator('.office-panel'),
+    ownerDialog:owner.getByRole('dialog'), employeeDialog:employee.getByRole('dialog') };
+}
+
+test('registration and language settings work across sessions', { timeout: 90_000 }, async t => {
+  const { newSession, suffix, password, employeeUser } = await officeSessions(t);
   const owner = await newSession('tr-TR');
   const auth = owner.locator('form');
   await owner.getByRole('group').getByRole('button', { name: 'Create a company', exact: true }).waitFor();
@@ -509,7 +606,6 @@ test('the owner and employee share the office layout and follow tasks at their d
   const ownerOnlyProjectPixels = await projectColorPixels(owner);
 
   await addEmployee(owner, employeeName, employeeUser, password);
-  const ownerDialog = owner.getByRole('dialog');
   await office.and(owner.locator('[data-seat-count="2"]')).waitFor();
   assert.equal(await office.locator('[data-desk]').count(), 2);
   const canvas = office.getByRole('img', { name: /One employee has a seat/ });
@@ -562,6 +658,44 @@ test('the owner and employee share the office layout and follow tasks at their d
   assert.match(await employeeDesk(employee).getAttribute('aria-label'), new RegExp(projectName));
   assert.equal(await employee.getByRole('main').getByRole('button', { name: 'Görev oluştur', exact: true }).count(), 0);
 
+  await employee.bringToFront();
+  await showOffice(employee);
+  settings = await openPersonalSettings(employee, 'tr');
+  await settings.getByRole('button', { name: 'Oturumu kapat', exact: true }).click();
+  await employee.locator('form').getByRole('button', { name: 'Oturum aç', exact: true }).waitFor();
+});
+
+test('an uncached avatar pose falls back to software and recovers after WebGL context loss', { timeout: 45_000 }, async t => {
+  // A fresh page keeps the attentive owner pose out of the WebGL sprite cache.
+  const { owner, office } = await staffedOffice(t);
+  await owner.bringToFront();
+  await showOffice(owner);
+  const ownerDesk = office.getByRole('button', { name: ownerName + ' · Company owner', exact: true });
+  await ownerDesk.waitFor();
+  await office.getByRole('button', { name: 'Shared worktable', exact: true }).focus();
+  await owner.evaluate(() => {
+    window.officeWebGLExtension = window.officeWebGLContext.getExtension('WEBGL_lose_context');
+    window.officeWebGLExtension.loseContext();
+    window.avatarSprites = [];
+  });
+  await owner.waitForFunction(() => window.officeWebGLContext.isContextLost());
+  await ownerDesk.focus();
+  await owner.waitForFunction(() => window.avatarSprites.length > 0);
+  assert.equal(await owner.evaluate(() => window.avatarSprites.length > 0 && window.avatarSprites.every(sprite => {
+    const { data } = sprite.getContext('2d').getImageData(0, 0, sprite.width, sprite.height);
+    return data.some((alpha, index) => index % 4 === 3 && alpha > 0);
+  })), true, 'avatars stay visible when an active WebGL context is lost');
+  const drawsBeforeRestore = await owner.evaluate(() => window.avatarDrawCalls);
+  await owner.evaluate(() => window.officeWebGLExtension.restoreContext());
+  await owner.waitForFunction(() => !window.officeWebGLContext.isContextLost());
+  await office.getByRole('button', { name: 'Shared worktable', exact: true }).focus();
+  await ownerDesk.focus();
+  assert.ok(await owner.evaluate(() => window.avatarDrawCalls) > drawsBeforeRestore,
+    'the same avatar pose uses WebGL again after the context is restored');
+});
+
+test('both desks follow a task through a submission conflict, revision and approval', { timeout: 100_000 }, async t => {
+  const { owner, employee, office, employeeOffice, ownerDialog, employeeDialog, expectConflict } = await staffedOffice(t);
   const employeeWebGL = await employee.evaluateHandle(() => window.officeWebGLContext);
   await employeeDesk(employee).focus();
   await assignTask(owner, title, employeeName);
@@ -593,7 +727,6 @@ test('the owner and employee share the office layout and follow tasks at their d
   await openBoard(employee);
   await taskButton(employee).click();
   await expectStatus(employee, 'Atandı');
-  const employeeDialog = employee.getByRole('dialog');
   await employeeDialog.getByRole('button', { name: 'Göreve başla', exact: true }).click();
   await expectStatus(employee, 'Çalışılıyor');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
@@ -613,7 +746,7 @@ test('the owner and employee share the office layout and follow tasks at their d
     const request = route.request();
     const competingSubmission = await employee.request.post(request.url(), { data: request.postDataJSON() });
     assert.equal(competingSubmission.ok(), true);
-    expectedConflict = request.url();
+    expectConflict(request.url());
     await route.continue();
   }, { times: 1 });
   await employeeDialog.getByRole('button', { name: 'Submit work', exact: true }).click();
@@ -670,7 +803,12 @@ test('the owner and employee share the office layout and follow tasks at their d
   for (const page of [owner, employee]) {
     await employeeDesk(page).locator('.desk-signal[data-status="approved"]').waitFor();
   }
-  const team = ['Sam', 'Casey', 'Morgan Lee', 'Jo', 'Riley'];
+});
+
+test('an owner changes the shared seating layout for a full office', { timeout: 90_000 }, async t => {
+  const { owner, employee, office, employeeOffice, ownerDialog, suffix, password } = await staffedOffice(t);
+  const ownerTable = office.getByRole('button', { name: 'Company owner desk', exact: true });
+  const layout = ownerDialog.getByRole('combobox', { name: 'Weekly manager seats', exact: true });
   for (const [index, name] of team.entries()) {
     await addEmployee(owner, name, 'employee' + index + '_' + suffix + '@example.org', password);
     const employeeCount = index + 2;
@@ -705,7 +843,11 @@ test('the owner and employee share the office layout and follow tasks at their d
     }
   }
   await ownerDialog.getByRole('button', { name: 'Close', exact: true }).click();
+});
 
+test('help offers, contribution points and appeals respect reviewer and coworker access', { timeout: 120_000 }, async t => {
+  const { owner, employee, office, employeeOffice, ownerDialog, employeeDialog, browser, newSession,
+    suffix, password, expectConflict } = await staffedOffice(t, { approved:true, colleagues:team.length });
   // Establish focus in the active window before testing its survival across updates.
   await employee.bringToFront();
   const ownDesk = employeeDesk(employee);
@@ -760,7 +902,7 @@ test('the owner and employee share the office layout and follow tasks at their d
   const offersUrl = `${baseURL}/api/help/${requestForGuide.taskId}/offers`;
   await helper.route(offersUrl, async route => {
     assert.equal((await helper.request.post(offersUrl, { data: route.request().postDataJSON() })).ok(), true);
-    expectedConflict = offersUrl;
+    expectConflict(offersUrl);
     await route.continue();
   }, { times: 1 });
   await helperDialog.getByRole('button', { name: 'Offer help', exact: true }).click();
@@ -879,7 +1021,7 @@ test('the owner and employee share the office layout and follow tasks at their d
     const request = route.request();
     const competingAppeal = await employee.request.post(request.url(), { data: request.postDataJSON() });
     assert.equal(competingAppeal.ok(), true);
-    expectedConflict = request.url();
+    expectConflict(request.url());
     await route.continue();
   }, { times: 1 });
   await employeeDialog.getByRole('button', { name: 'Karara itiraz et', exact: true }).click();
@@ -892,7 +1034,12 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employeeDialog.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
   await employeeDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await scoreReview.getByText('Son kontroller de hesaba katılsın.', { exact: true }).waitFor();
+});
 
+test('agent permissions, saved drafts and submission conflicts survive refreshes', { timeout: 100_000 }, async t => {
+  const { owner, employee, office, employeeOffice, ownerDialog, employeeDialog, expectConflict } =
+    await staffedOffice(t, { approved:true, colleagues:team.length });
+  const conflict = employeeDialog.locator('.task-detail > [role="alert"]');
   await showOffice(employee);
   const employeeAgentDesk = employeeOffice.getByRole('button', { name: 'Ortak ajan masası', exact: true });
   assert.equal(await employeeOffice.locator('[data-desk-kind="agent"]').count(), 0);
@@ -1057,7 +1204,7 @@ test('the owner and employee share the office layout and follow tasks at their d
       data: route.request().postDataJSON(),
     });
     assert.equal(competingSubmission.ok(), true);
-    expectedConflict = revisionPath + '/submit';
+    expectConflict(revisionPath + '/submit');
     await route.continue();
   }, { times: 1 });
   await employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }).click();
@@ -1074,7 +1221,11 @@ test('the owner and employee share the office layout and follow tasks at their d
     'refreshing the task card keeps keyboard focus on its close button');
   await closeTask.press('Enter');
   await employeeDialog.waitFor({ state: 'hidden' });
+});
 
+test('weekly reviewers can publish office changes only during their own term', { timeout: 60_000 }, async t => {
+  const { employee, employeeOffice, employeeDialog } = await staffedOffice(t, { approved:true, colleagues:1 });
+  const draftAgent = employeeDialog.getByRole('combobox', { name: 'Taslağı hazırlayacak ajan' });
   let activeTerm = true;
   let startsAt = '2026-11-23T00:00:00+03:00';
   let sharedPreset = 'classic';
@@ -1140,35 +1291,40 @@ test('the owner and employee share the office layout and follow tasks at their d
   await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
   await preset.waitFor({ state: 'detached' });
   await appearanceAction.waitFor({ state: 'detached' });
+});
 
-  await owner.bringToFront();
-  await showOffice(owner);
-  const ownerDesk = office.getByRole('button', { name: ownerName + ' · Company owner', exact: true });
-  await ownerDesk.waitFor();
-  await owner.evaluate(() => {
-    window.officeWebGLExtension = window.officeWebGLContext.getExtension('WEBGL_lose_context');
-    window.officeWebGLExtension.loseContext();
-    window.avatarSprites = [];
-  });
-  await owner.waitForFunction(() => window.officeWebGLContext.isContextLost());
-  await ownerDesk.focus();
-  assert.equal(await owner.evaluate(() => window.avatarSprites.length > 0 && window.avatarSprites.every(sprite => {
-    const { data } = sprite.getContext('2d').getImageData(0, 0, sprite.width, sprite.height);
-    return data.some((alpha, index) => index % 4 === 3 && alpha > 0);
-  })), true, 'avatars stay visible when an active WebGL context is lost');
-  const drawsBeforeRestore = await owner.evaluate(() => window.avatarDrawCalls);
-  await owner.evaluate(() => window.officeWebGLExtension.restoreContext());
-  await owner.waitForFunction(() => !window.officeWebGLContext.isContextLost());
-  await office.getByRole('button', { name: 'Shared worktable', exact: true }).focus();
-  await ownerDesk.focus();
-  assert.ok(await owner.evaluate(() => window.avatarDrawCalls) > drawsBeforeRestore,
-    'the same avatar pose uses WebGL again after the context is restored');
+test('the owner grants and revokes access to text jobs in the selected project', { timeout: 45_000 }, async t => {
+  const { owner, ownerDialog, employee, expectRevocation } = await staffedOffice(t);
+  await owner.route('**/api/company/codex-cli/status', route => route.fulfill({ json:{ status:'ready' } }));
+  await openBoard(owner);
+  await owner.getByRole('button', { name:'Project roster', exact:true }).click();
+  const grant = ownerDialog.getByRole('button', { name:'Grant access', exact:true });
+  const revoke = ownerDialog.getByRole('button', { name:'Revoke access', exact:true });
+  await grant.click();
+  await revoke.waitFor();
+  await ownerDialog.getByLabel('New project name').fill('Other office');
+  await ownerDialog.getByRole('button', {name:'Create project', exact:true}).click();
+  await grant.waitFor();
+  assert.equal(await revoke.count(), 0);
+  await grant.click();
+  await revoke.waitFor();
+  await ownerDialog.locator('select[name="rosterProject"]').selectOption({label:projectName});
+  await revoke.click();
+  await grant.waitFor();
+  await ownerDialog.getByRole('button', {name:'Close', exact:true}).click();
+  await owner.getByRole('button', {name:'Project roster', exact:true}).click();
+  await grant.waitFor();
   await employee.bringToFront();
-  await showOffice(employee);
-  settings = await openPersonalSettings(employee, 'tr');
-  await settings.getByRole('button', { name: 'Oturumu kapat', exact: true }).click();
-  await employee.locator('form').getByRole('button', { name: 'Oturum aç', exact: true }).waitFor();
-  assert.deepEqual(errors, []);
+  await openBoard(employee);
+  const shared = employee.getByRole('button', { name:'Other office', exact:true });
+  await shared.click();
+  await employee.getByText('Henüz paylaşılan metin işi yok.').waitFor();
+  expectRevocation(await shared.getAttribute('data-text-project'));
+  await ownerDialog.locator('select[name="rosterProject"]').selectOption({label:'Other office'});
+  await revoke.click();
+  await grant.waitFor();
+  await employee.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await shared.waitFor({state:'detached'});
 });
 
 test('a worktable pickup carries two files together and leaves a colleague’s file waiting', { timeout: 60_000 }, async t => {

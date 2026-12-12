@@ -208,7 +208,12 @@ a:hover { color: #352342; }
 .agent-row { justify-content: space-between; flex-wrap: wrap; }
 .agent-row button[aria-pressed="true"] { background: #e1efe5; color: #3a684e; }
 .team-participation { padding: 0 1.15rem 1rem; }
-.team-participation button[aria-pressed="true"] { background: #e1efe5; color: #3a684e; }
+.shared-text { margin-top: 1rem; }
+.shared-text .form-stack { padding: 0 1.15rem 1rem; }
+.shared-text .team-list { padding: 0; }
+.text-projects { display: flex; flex-wrap: wrap; gap: .5rem; }
+.shared-text .person-row, .text-reader { justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
+.text-projects button[aria-pressed="true"], .team-participation button[aria-pressed="true"] { background: #e1efe5; color: #3a684e; }
 .help-card .btn { justify-self: start; }
 .help-offers { display: grid; gap: .75rem; list-style: none; padding: 0; margin: 0; }
 .help-offers li { display: grid; gap: .35rem; padding-top: .65rem; border-top: 1px solid var(--line); }

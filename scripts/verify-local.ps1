@@ -36,7 +36,7 @@ function Invoke-OfficeSuite([string]$database, [bool]$pilot) {
     $env:AC_TEST_APPEAL_REVIEWER = $env:AC_TRIAL_APPEAL_REVIEWER
     $output = Join-Path $folder "app-$database.log"
     $errors = Join-Path $folder "app-$database.err"
-    $server = Start-Process -FilePath $runtime -ArgumentList @('-Dfile.encoding=UTF-8', '-jar', 'target\artificial-company-0.5.0.jar') `
+    $server = Start-Process -FilePath $runtime -ArgumentList @('-Dfile.encoding=UTF-8', '-jar', 'target\artificial-company-0.5.1.jar') `
         -WindowStyle Hidden -PassThru -RedirectStandardOutput $output -RedirectStandardError $errors
     try {
         $deadline = (Get-Date).AddSeconds(60)
@@ -90,7 +90,7 @@ try {
     & mvn.cmd -ntp package
     Assert-TestExit 'Java tests and packaging'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $jarPath = (Resolve-Path -LiteralPath 'target\artificial-company-0.5.0.jar').ProviderPath
+    $jarPath = (Resolve-Path -LiteralPath 'target\artificial-company-0.5.1.jar').ProviderPath
     $jar = [IO.Compression.ZipFile]::OpenRead($jarPath)
     try {
         $packaged = $jar.Entries.FullName | Where-Object { $_ -match '^BOOT-INF/classes/static/assets/.*[^/]$' }

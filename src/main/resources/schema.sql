@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS ac_project_membership (
     FOREIGN KEY (member_id, company_id) REFERENCES ac_member(id, company_id),
     FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id)
 );
+CREATE TABLE IF NOT EXISTS ac_project_text_reader (
+    member_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    PRIMARY KEY (member_id, project_id, company_id),
+    FOREIGN KEY (member_id, company_id) REFERENCES ac_member(id, company_id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id, company_id) REFERENCES ac_project(id, company_id) ON DELETE CASCADE
+);
 INSERT INTO ac_project_membership(member_id, project_id, company_id)
 SELECT m.id, p.id, m.company_id FROM ac_member m JOIN ac_project p ON p.company_id = m.company_id
 WHERE m.role = 'owner' OR m.project_id = p.id
@@ -116,6 +124,9 @@ ALTER TABLE ac_project_agent_job
 ALTER TABLE ac_company_table_seat ADD COLUMN IF NOT EXISTS client_key uuid;
 ALTER TABLE ac_company_table_seat ADD COLUMN IF NOT EXISTS job_id bigint REFERENCES ac_project_agent_job(id);
 CREATE UNIQUE INDEX IF NOT EXISTS ac_seat_request ON ac_company_table_seat(company_id, client_key);
+-- Older follow-ups can contain repository data even when repository_review is false.
+-- Only explicitly classified text jobs and their descendants are shareable.
+ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS text_job boolean NOT NULL DEFAULT false;
 ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS usage_tracked boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS ac_model_call (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
