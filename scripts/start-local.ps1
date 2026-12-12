@@ -57,7 +57,7 @@ try {
     } finally { $hasher.Dispose() }
     $stamp = Join-Path $projectRoot 'node_modules\.ac-installed'
     if (!(Test-Path -LiteralPath $stamp) -or (Get-Content -Raw $stamp).Trim() -ne $lockHash) {
-        & npm.cmd ci --ignore-scripts --no-fund --no-audit --prefer-offline --cache .local/npm-cache
+        & npm.cmd ci --ignore-scripts --no-fund --no-audit --prefer-offline
         Assert-Exit 'Could not install the web dependencies'
         [IO.File]::WriteAllText($stamp, $lockHash)
     }

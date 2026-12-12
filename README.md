@@ -177,9 +177,15 @@ The checks run offline on staged changes, commit messages and pushes. Push check
 
 If blocked, remove the value from all affected commits before retrying. Keep credentials outside Git and use placeholders in examples. Local hooks can miss sensitive content, particularly in images and binary files. Review the staged changes and outgoing commits yourself. Each clone needs its own installation.
 
+## Clean up old builds
+
+Stop the office before cleaning. Run `npm.cmd run clean` to preview the files and total size. Run `npm.cmd run clean -- --apply` to remove older numbered Artificial Company JARs and their `.jar.original` files from `target/`, plus recognized files in the old `.local/npm-cache/`. The launcher now uses npm's configured cache. The command preserves the current build, installed dependencies, office databases and unrelated files.
+
+Maven refreshes `target/classes/static/assets/` before copying the web build. Keep your own files outside that generated directory. Avoid deleting all of `target/` on older checkouts until you have moved any local test data you want to keep.
+
 ## Run the tests
 
-For full verification on Windows, install the dependencies with `npm.cmd ci` and run `npm.cmd run verify` with Chrome installed. The script builds the app, runs Java and PostgreSQL tests, checks the office and browser flows, and runs the pilot with separate data. It starts temporary local servers and removes its test cluster afterward. No live GitHub account or model call is required.
+For full verification on Windows, install the dependencies with `npm.cmd ci` and run `npm.cmd run verify` with Chrome installed. The script builds the app, compares the JAR's web assets with `web/dist/assets/`, runs Java and PostgreSQL tests, checks the office and browser flows, and runs the pilot with separate data. The browser screenshots and database cluster use temporary directories outside the checkout and are removed after testing. No live GitHub account or model call is required.
 
 For focused checks use these commands.
 

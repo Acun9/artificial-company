@@ -89,6 +89,19 @@ try {
     Assert-TestExit 'Web build'
     & mvn.cmd -ntp package
     Assert-TestExit 'Java tests and packaging'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $jarPath = (Resolve-Path -LiteralPath 'target\artificial-company-0.5.0.jar').ProviderPath
+    $jar = [IO.Compression.ZipFile]::OpenRead($jarPath)
+    try {
+        $packaged = $jar.Entries.FullName | Where-Object { $_ -match '^BOOT-INF/classes/static/assets/.*[^/]$' }
+    } finally { $jar.Dispose() }
+    $assets = (Resolve-Path -LiteralPath 'web\dist\assets').ProviderPath
+    $expected = Get-ChildItem -LiteralPath $assets -File -Recurse | ForEach-Object {
+        'BOOT-INF/classes/static/assets/' + $_.FullName.Substring($assets.Length + 1).Replace('\', '/')
+    }
+    if (!$expected -or !$packaged -or (Compare-Object $expected $packaged -CaseSensitive)) {
+        throw 'Packaged assets do not match web/dist/assets.'
+    }
     $jobs = [xml](Get-Content -Raw 'target/surefire-reports/TEST-tr.artificialcompany.ProjectAgentJobsTest.xml')
     if ([int]$jobs.testsuite.tests -lt 1 -or [int]$jobs.testsuite.skipped -gt 0) { throw 'PostgreSQL job tests did not run' }
     & npm.cmd test

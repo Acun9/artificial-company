@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { chromium } from 'playwright-core';
 import { projectColor } from '../web/office-layout.mjs';
 
 const baseURL = process.env.AC_TEST_URL || 'http://127.0.0.1:18081';
-const screenshotDir = fileURLToPath(new URL('../.local/visual/', import.meta.url));
+const screenshotDir = await mkdtemp(join(await realpath(tmpdir()), 'ac-browser-'));
+after(async () => {
+  assert.equal(await realpath(screenshotDir), screenshotDir);
+  await rm(screenshotDir, { recursive: true, maxRetries: 3 });
+});
 const ownerName = 'Alex Morgan';
 const employeeName = 'İpek Yılmaz';
 const projectName = 'Welcome Guide';
@@ -57,7 +61,6 @@ test('a staffed office shares the worktable and sends an idle agent to the loung
   await page.getByRole('button',{name:'Shared agent desk',exact:true}).waitFor();
   await page.clock.fastForward(65000);
   await robot.and(page.locator('[data-activity="charging"]')).waitFor();
-  await mkdir(screenshotDir,{recursive:true});
   await page.screenshot({path:join(screenshotDir,'office-lounge.png')});
   await page.clock.fastForward(30000);
   await robot.and(page.locator('[data-activity="water"]')).waitFor();
@@ -410,7 +413,6 @@ async function expectHistoryAfterReload(page, language) {
 
 // Several sessions render the office in software on hosted runners. Keep each action bounded separately.
 test('the owner and employee share the office layout and follow tasks at their desks', { timeout: 360_000 }, async t => {
-  await mkdir(screenshotDir, { recursive: true });
   const browser = await chromium.launch({
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
