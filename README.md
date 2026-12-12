@@ -2,6 +2,14 @@
 
 Artificial Company is a local office for coordinating Codex agents and human teammates. Give a manager a text brief, follow the file from developer to tester, and open the final delivery. The office also supports read-only GitHub reviews and human tasks with submission and approval history.
 
+## License
+
+Artificial Company is source-available under the [Sustainable Use License 1.0](LICENSE.md). You can use and modify it for personal, non-commercial or internal business purposes. For example, an agency can use the office internally to prepare paid work for clients.
+
+You may share the software or a modified version with others only free of charge and for non-commercial purposes. Include the license, preserve the notices and clearly identify any modifications. Selling copies or charging customers for access to a hosted office requires separate permission from the rights holders.
+
+Third-party components retain their own licenses. The web build and JAR include the license texts for Three.js and DM Sans.
+
 ## Run on Windows
 
 Install JDK 17 or later, Maven, Node.js 22.12 or later, and the PostgreSQL server tools. Make sure `java`, `mvn`, `node` and `npm` are on your `PATH`. The launcher finds PostgreSQL in its standard Windows installation directory or on `PATH`.

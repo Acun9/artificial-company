@@ -1,13 +1,14 @@
 {
   "name": "artificial-company",
   "version": "0.5.0",
+  "license": "SEE LICENSE IN LICENSE.md",
   "private": true,
   "type": "module",
   "scripts": {
     "secrets:install": "node scripts/install-secret-hooks.mjs",
     "secrets:check": "git hook run pre-commit",
     "test:secrets": "node --test tests/secret-hooks.test.mjs",
-    "build": "vite build web --base ./",
+    "build": "vite build web --base ./ && node scripts/copy-licenses.mjs",
     "verify": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/verify-local.ps1",
     "test": "node --test tests/office-layout.test.mjs tests/start-local.test.mjs tests/company-setup-browser.mjs",
     "test:api": "node --test tests/acceptance.mjs",
