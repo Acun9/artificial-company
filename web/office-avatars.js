@@ -1,12 +1,15 @@
 import * as THREE from 'three';
-import { cameraBasis, project } from './office-illustration.js';
+import { cameraBasis, roomBounds } from './office-illustration.js';
+import { chairPosition, room, sharedTable, workstation } from './office-layout.mjs';
+import { createOfficeModel, makeStation } from './office-model.js';
+import { paintSoftware } from './office-software.js';
 
 const bounds = { left: -.82, right: .82, top: 1.76, bottom: -.23 };
 const width = bounds.right - bounds.left, height = bounds.top - bounds.bottom;
 const cameraDirection = new THREE.Vector3(
   cameraBasis.sin * cameraBasis.vertical, cameraBasis.rise, cameraBasis.cos * cameraBasis.vertical
 );
-const keyDirection = new THREE.Vector3(-3, 6, 4).normalize();
+
 const looks = [
   ['#b16644','#e3ceb2','#d7a07c','#48413d','#484d48'],
   ['#577d70','#e8d8ad','#b47d5b','#392e28','#374955'],
@@ -18,7 +21,7 @@ const looks = [
 function makePerson(member, variation, attentive, walking) {
   const owner = member.role === 'owner';
   const card = member.card;
-  const [jacket,shirt,skin,hair,trousers] = card
+  const [jacket,shirt,skin,hair,trousers] = card?.shirt
     ? [card.shirt, card.shirt, card.skin, card.hair, card.bottom] : looks[owner ? 0 : 1+variation%4];
   const person = new THREE.Group();
   const materials = new Map();
@@ -53,9 +56,9 @@ function makePerson(member, variation, attentive, walking) {
     oval(torso,side*.094,1.007,.133,.046,.067,.04,jacket).rotation.z=side*.39;
     const handY=attentive&&side===1?.033:0;
     limb(torso,[side*.195,.94,.015],[side*.256,.704,.13],.079,jacket);
-    limb(torso,[side*.256,.704,.14],[side*.22,.772+handY,.331],.061,jacket);
-    oval(torso,side*.211,.781+handY,.385,.062,.043,.084,skin);
-    const stride = side * (walking === 'left' ? .19 : -.19);
+    limb(torso,[side*.256,.704,.14],[side*.19,.829+handY,.38],.061,jacket);
+    oval(torso,side*.17,.831+handY,.452,.062,.043,.084,skin);
+    const stride = side * (walking === 'left' ? .19 : walking === 'right' ? -.19 : 0);
     const knee = walking ? [side*.134,.31,stride * .53] : [side*.155,.48,.29];
     const ankle = walking ? [side*.15,.11,stride] : [side*.161,.157,.355];
     limb(person,[side*.134,.49,-.015],knee,.109,card?.bottomStyle === 'skirt' ? skin : trousers);
@@ -67,7 +70,7 @@ function makePerson(member, variation, attentive, walking) {
   oval(torso,0,1.042,.018,.088,.116,.083,skin);
   const head=new THREE.Group();
   torso.add(head);head.position.set(0,1.251,.035);
-  head.rotation.set(attentive?-.055:.075,attentive?.36:.15,owner?.028:-.036);
+  head.rotation.set(attentive?-.055:.075,attentive?.26:.025,owner?.028:-.036);
   oval(head,0,0,0,.219,.252,.208,skin);
   for(const side of [-1,1]) {
     oval(head,side*.215,-.005,-.005,.041,.064,.033,skin);
@@ -89,6 +92,7 @@ function makePerson(member, variation, attentive, walking) {
   if(card?.hairStyle === 'long' || (!card && !owner && variation%2===1)) {
     oval(head,-.02,.199,-.148,.135,.135,.117,hair);
     oval(head,.18,.051,-.06,.065,.16,.098,hair);
+    oval(head,0,.17,-.207,.148,.151,.155,hair);
   }
   }
   if(owner) {
@@ -102,38 +106,67 @@ function makePerson(member, variation, attentive, walking) {
   return person;
 }
 
-// Renders the same triangles on a 2D canvas when hardware WebGL is unavailable.
-function paintSoftware(canvas, person) {
-  const ctx=canvas.getContext('2d'), faces=[];
-  const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
-  const ab=new THREE.Vector3(),normal=new THREE.Vector3();
-  person.updateMatrixWorld(true);
-  person.traverse(mesh=>{
-    if(!mesh.isMesh) return;
-    const vertices=mesh.geometry.attributes.position, indices=mesh.geometry.index;
-    const count=indices?indices.count:vertices.count;
-    for(let i=0;i<count;i+=3) {
-      const at=j=>indices?indices.getX(j):j;
-      a.fromBufferAttribute(vertices,at(i)).applyMatrix4(mesh.matrixWorld);
-      b.fromBufferAttribute(vertices,at(i+1)).applyMatrix4(mesh.matrixWorld);
-      c.fromBufferAttribute(vertices,at(i+2)).applyMatrix4(mesh.matrixWorld);
-      normal.subVectors(b,a).cross(ab.subVectors(c,a)).normalize();
-      if(normal.dot(cameraDirection)<=0) continue;
-      const diffuse=.64+.43*Math.max(0,normal.dot(keyDirection));
-      const color=mesh.material.color.clone().multiplyScalar(diffuse).getStyle();
-      faces.push({
-        order:(a.dot(cameraDirection)+b.dot(cameraDirection)+c.dot(cameraDirection))/3,
-        points:[project(a.x,a.y,a.z),project(b.x,b.y,b.z),project(c.x,c.y,c.z)],color
-      });
+// These surfaces write only depth. The cached room supplies their visible pixels.
+function maskSeat(group, seat, shared, owner) {
+  const depth = new THREE.MeshBasicMaterial({ colorWrite:false });
+  function mask(parent, shape, x, y, z) {
+    const block = new THREE.Mesh(shape, depth);
+    block.position.set(x,y,z);
+    block.renderOrder = -1;
+    parent.add(block);
+    return block;
+  }
+  const local = new THREE.Group();
+  local.rotation.y = seat.yaw;
+  group.add(local);
+  mask(local, new THREE.BoxGeometry(.51,.55,.09), 0,.7,-.226).rotation.x=-.10;
+  if (shared) {
+    const table = mask(group, new THREE.CylinderGeometry(1,1,.141,64),
+      sharedTable.x-seat.x, sharedTable.height-.071, sharedTable.z-seat.z);
+    table.scale.set(sharedTable.radiusX,1,sharedTable.radiusZ);
+  } else {
+    const {width, ownerWidth, depth, height, chair, monitor} = workstation;
+    mask(local, new THREE.BoxGeometry(owner ? ownerWidth : width,.11,depth), 0,height-.055,-chair);
+    mask(local, new THREE.BoxGeometry(.71,.42,.06), 0,height+.36,monitor-chair);
+  }
+}
+
+function addLights(scene, shadows) {
+  scene.add(new THREE.HemisphereLight('#fffaf2','#efdfd3',1.83));
+  const main = new THREE.DirectionalLight('#ffdcaa',1.99);
+  main.position.set(-5.4,11,-3.1);
+  if (shadows) {
+    main.target.position.set(room.width/2,0,room.depth/2);
+    main.position.add(main.target.position);
+    main.castShadow=true;
+    Object.assign(main.shadow.camera,{left:-11.8,right:11.8,top:11.8,bottom:-11.8,near:.5,far:31});
+    main.shadow.mapSize.set(3072,3072);
+    main.shadow.bias=-.00022;
+    main.shadow.normalBias=.013;
+    main.shadow.radius=3.75;
+  }
+  const fill = new THREE.DirectionalLight('#fffaf5',1.03);
+  fill.position.set(6,8,8);
+  scene.add(main.target,main,fill);
+}
+
+function disposeModel(scene) {
+  const resources = new Set();
+  scene.traverse(object=>{
+    if (object.shadow) resources.add(object.shadow);
+    if (!object.isMesh) return;
+    resources.add(object.geometry);
+    for (const material of [object.material].flat()) {
+      resources.add(material);
+      if (material.map) resources.add(material.map);
     }
   });
-  ctx.setTransform(canvas.width/width,0,0,canvas.height/height,-bounds.left*canvas.width/width,bounds.top*canvas.height/height);
-  ctx.lineJoin='round';ctx.lineWidth=.0027;
-  faces.sort((a,b)=>a.order-b.order).forEach(({points,color})=>{
-    ctx.beginPath();ctx.moveTo(...points[0]);ctx.lineTo(...points[1]);ctx.lineTo(...points[2]);ctx.closePath();
-    ctx.fillStyle=color;ctx.strokeStyle=color;ctx.fill();ctx.stroke();
-  });
+  for (const resource of resources) resource.dispose();
 }
+
+// Only the empty scenery is shared across sessions. Names, profiles, occupancy
+// and project colors never enter this cache.
+let background;
 
 export function makeAvatarStudio() {
   const buffer=document.createElement('canvas');
@@ -154,40 +187,81 @@ export function makeAvatarStudio() {
   } catch {
     releaseRenderer();
   }
-  const scene=new THREE.Scene();
-  const camera=new THREE.OrthographicCamera(bounds.left,bounds.right,bounds.top,bounds.bottom,.1,21);
-  camera.position.copy(cameraDirection).multiplyScalar(9);camera.lookAt(0,0,0);
-  scene.add(new THREE.HemisphereLight(0xfff5de,0xcfaf93,1.72));
-  const light=new THREE.DirectionalLight(0xffefda,1.82);
-  light.position.copy(keyDirection);scene.add(light);
+
   const sprites=new Map();
+  function raster(scene, view, w, h, shadows=false) {
+    const canvas=document.createElement('canvas');
+    canvas.width=w;
+    canvas.height=h;
+    const camera=new THREE.OrthographicCamera(view.left,view.right,view.top,view.bottom,.1,90);
+    camera.position.copy(cameraDirection).multiplyScalar(35);
+    camera.lookAt(0,0,0);
+    const webgl=renderer?.getContext();
+    const hardware=webgl && !webgl.isContextLost();
+    try {
+      if (hardware) {
+        addLights(scene,shadows);
+        renderer.shadowMap.enabled=shadows;
+        renderer.shadowMap.type=THREE.PCFShadowMap;
+        if (buffer.width!==w || buffer.height!==h) renderer.setSize(w,h,false);
+        renderer.render(scene,camera);
+        if (!webgl.isContextLost()) {
+          canvas.getContext('2d').drawImage(buffer,0,0);
+          return {canvas,drawnWithWebgl:true};
+        }
+      }
+      paintSoftware(canvas,scene,camera);
+      return {canvas,drawnWithWebgl:false};
+    } finally {
+      disposeModel(scene);
+    }
+  }
+  function cached(entry) {
+    return entry && (entry.drawnWithWebgl || !renderer || renderer.getContext().isContextLost());
+  }
+  function sprite(key, create) {
+    const existing=sprites.get(key);
+    if (cached(existing)) return existing.canvas;
+    const scene=new THREE.Scene();
+    create(scene);
+    const entry=raster(scene,bounds,160,194);
+    sprites.set(key,entry);
+    return entry.canvas;
+  }
   return {
-    sprite(member,variation,attentive,walking) {
-      const { card } = member;
-      const key=[member.role,variation,attentive,walking,card?.hairStyle,card?.hair,card?.skin,card?.shirt,
-        card?.bottomStyle,card?.bottom,card?.shoes].join('/');
-      const webgl = renderer?.getContext();
-      const webglAvailable = webgl && !webgl.isContextLost();
-      const cached = sprites.get(key);
-      if (cached && (cached.drawnWithWebgl || !webglAvailable)) return cached.canvas;
-      const person=makePerson(member,variation,attentive,walking);
-      scene.add(person);
-      const canvas=document.createElement('canvas');canvas.width=160;canvas.height=194;
-      if (webglAvailable) renderer.render(scene, camera);
-      const drawnWithWebgl = webglAvailable && !webgl.isContextLost();
-      if (drawnWithWebgl) {
-        canvas.getContext('2d').drawImage(buffer,0,0);
-      } else paintSoftware(canvas,person);
-      scene.remove(person);
-      const geometries=new Set(),materials=new Set();
-      person.traverse(item=>{if(item.isMesh){geometries.add(item.geometry);materials.add(item.material);}});
-      for(const geometry of geometries)geometry.dispose();
-      for(const material of materials)material.dispose();
-      sprites.set(key, { canvas, drawnWithWebgl });
-      return canvas;
+    room(preset,setupOffice) {
+      const key = [preset || 'classic',setupOffice].join('/');
+      if (background?.key!==key || !cached(background)) {
+        const w=renderer ? 2240 : 1440;
+        const h=Math.round(w*(roomBounds.top-roomBounds.bottom)/(roomBounds.right-roomBounds.left));
+        const model=createOfficeModel(preset,setupOffice);
+        background={key,...raster(model,roomBounds,w,h,true)};
+      }
+      return background.canvas;
     },
     draw(ctx,desk,foot,variation,attentive,walking) {
-      ctx.drawImage(this.sprite(desk.member,variation,attentive,walking),foot[0]+bounds.left,foot[1]-bounds.top,width,height);
+      const { member }=desk;
+      const { card }=member;
+      const seat=chairPosition(desk);
+      const shared=desk.shared || !!desk.tableSeat;
+      const yaw=walking ? 0 : seat.yaw;
+      const key=[member.role,variation,attentive,walking,card?.hairStyle,card?.hair,card?.skin,card?.shirt,
+        card?.bottomStyle,card?.bottom,card?.shoes,yaw,shared && seat.x,shared && seat.z].join('/');
+      const person=sprite(key, scene=>{
+        const model=makePerson(member,variation,attentive,walking);
+        model.rotation.y=yaw;
+        if (!walking) maskSeat(scene,seat,shared,desk.kind==='owner');
+        scene.add(model);
+      });
+      ctx.drawImage(person,foot[0]+bounds.left,foot[1]-bounds.top,width,height);
+    },
+    station(ctx,foot,yaw,scale) {
+      const station=sprite('station/'+yaw,scene=>{
+        const model=makeStation();
+        model.rotation.y=yaw;
+        scene.add(model);
+      });
+      ctx.drawImage(station,foot[0]+bounds.left*scale,foot[1]-bounds.top*scale,width*scale,height*scale);
     },
     dispose() {
       sprites.clear();

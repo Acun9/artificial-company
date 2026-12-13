@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { agentDoor, chairPosition, deskPoint, sharedAgentDesk, sharedTableSeats, workstation } from '../web/office-layout.mjs';
 import { agentIdlePosition, agentJobFrame, agentJobPresentation, agentWorkplaces, loungeVisit, chargingDock, waterDispenser, deskTasks, fileTripFrame, helpVisits, officeDesks, projectColor, sharedTable, visitorPositions } from '../web/office-layout.mjs';
 
 const owner = { id: 'owner', name: 'Ada', role: 'owner' };
@@ -78,10 +79,58 @@ test('four fixed desks form two lower rows below the shared worktable', () => {
   const rows = Map.groupBy(fixed, desk => desk.z);
   assert.deepEqual([...rows.values()].map(row => row.length), [2, 2]);
   const [upper, lower] = [...rows.keys()].sort((a,b) => a-b);
-  assert.ok(upper - .41 > sharedTable.z + sharedTable.radiusZ + .55);
-  assert.ok(lower - .41 > upper + 1.05);
-  assert.ok(fixed.every(desk => desk.x > 3 && desk.x < 7));
+  assert.ok(upper - 1.05 > Math.max(...sharedTableSeats.map(seat => seat.z)) + .45);
+  assert.ok(lower - upper > 2.1, 'the rugs leave a passage between rows');
+  for (const [left, right] of rows.values()) {
+    assert.ok(left.x < sharedTable.x && right.x > sharedTable.x);
+    assert.ok(right.x - left.x > 3, 'room for two screens and a planter');
+    assert.equal(left.yaw, Math.PI / 2);
+    assert.equal(right.yaw, -Math.PI / 2);
+  }
   assert.equal(desks.filter(desk => desk.kind === 'employee' && desk.shared).length, 2);
+});
+
+test('chairs are outside the two desk rows and face inward toward the equipment', () => {
+  const desks = officeDesks([owner, ...team.slice(0, 4)]);
+  for (const desk of desks) {
+    const chair = chairPosition(desk);
+    const keyboard = deskPoint(desk,0,workstation.keyboard);
+    const screen = deskPoint(desk,0,workstation.monitor);
+    if (desk.kind === 'owner') {
+      assert.ok(chair.z < keyboard.z && keyboard.z < screen.z);
+    } else if (desk.x < sharedTable.x) {
+      assert.ok(chair.x < keyboard.x && keyboard.x < screen.x);
+    } else {
+      assert.ok(chair.x > keyboard.x && keyboard.x > screen.x);
+    }
+  }
+});
+
+test('the first four working agents face their partner across the square table', () => {
+  const jobs = Array.from({ length:4 }, (_, id) => ({ id, enteredAt:10, status:'running' }));
+  const places = [...agentWorkplaces(jobs, 3600, 300000).values()];
+  assert.equal(sharedAgentDesk.width, sharedAgentDesk.depth);
+  for (const [left, right] of [places.slice(0, 2), places.slice(2)]) {
+    assert.equal(left.z, right.z);
+    assert.ok(left.x < sharedAgentDesk.x && right.x > sharedAgentDesk.x);
+    assert.ok(right.x - left.x > .65);
+    assert.equal(left.yaw, Math.PI / 2);
+    assert.equal(right.yaw, -Math.PI / 2);
+  }
+  assert.ok(places[2].z - places[0].z > .65);
+  assert.ok(places[2].z < agentDoor.z - .8, 'no station in the doorway');
+});
+
+test('shared table assignments leave separate chairs for overflow staff and weekly roles', () => {
+  assert.equal(sharedTableSeats.length, 8);
+  const seats = [{ seat:3, kind:'human', name:'Guest' }, { seat:6, kind:'agent', name:'Reviewer' }];
+  const desks = officeDesks([owner, ...team], 2, [], [], [], seats);
+  const positions = [...seats.map(s => sharedTableSeats[s.seat - 1]), ...desks.filter(d => d.shared)];
+  assert.equal(positions.length, 6);
+  for (const {x,z} of positions) {
+    assert.ok(sharedTableSeats.some(s => s.x === x && s.z === z), 'on a chair');
+    assert.equal(positions.filter(p => Math.hypot(p.x-x,p.z-z) < .6).length, 1);
+  }
 });
 
 test('one minute of inactivity starts a lounge visit before the five-minute exit', () => {
@@ -101,7 +150,7 @@ test('accepted helpers have distinct avatar positions beside their host', () => 
   for (const point of crowd.values()) {
     assert.ok(point.z >= 1, 'helpers remain on the open floor');
     for (const desk of desks.filter(d => d.kind === 'employee' && !d.shared)) {
-      assert.ok(Math.abs(point.x - desk.x) > .9 || point.z < desk.z - .12 || point.z > desk.z + .91);
+      assert.ok(Math.abs(point.x - desk.x) > .72 || Math.abs(point.z - desk.z) > 1.05);
     }
   }
   assert.equal(positions.has(host.member.id), false);
@@ -221,7 +270,12 @@ test('stations reuse vacant ground after old jobs and stay clear of the middle l
   assert.deepEqual([places.get(0).x, places.get(0).z], [places.get(50).x, places.get(50).z]);
   const working = [...places.values()].slice(50);
   assert.equal(new Set(working.map(place => [place.x,place.z].join(','))).size, working.length);
-  assert.ok(working.every(place => place.x < 3 && (place.z < 2.6 || place.z > 4)));
+  for (const place of working) {
+    const half = .3 * place.scale;
+    assert.ok(Math.abs(place.x - sharedAgentDesk.x) + half <= sharedAgentDesk.width / 2);
+    assert.ok(Math.abs(place.z - sharedAgentDesk.z) + half <= sharedAgentDesk.depth / 2);
+    assert.ok(place.z + half < agentDoor.z - .8);
+  }
 });
 
 test('a resting robot reaches both facilities and leaves the lounge through the door', () => {
@@ -230,6 +284,7 @@ test('a resting robot reaches both facilities and leaves the lounge through the 
   const second = loungeVisit(origin, 34000, 3600, 1);
   assert.deepEqual(first, {...chargingDock, activity:'charging'});
   assert.deepEqual(second, {...waterDispenser, activity:'water'});
+  assert.ok(first.x > second.x && second.x > sharedTable.x + sharedTable.radiusX);
   assert.deepEqual(agentJobFrame('exiting', 1, {door,idle:second}, 0), {kind:'robot', ...door, files:0});
 });
 

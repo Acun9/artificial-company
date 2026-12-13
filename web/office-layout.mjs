@@ -1,7 +1,14 @@
 const projectColors = ['#397969', '#a05247', '#775399', '#a46624', '#376b90', '#8d5271'];
 
-export const sharedTable = { x: 5.35, z: 2.15, height: .78, radiusX: 1.48, radiusZ: .37 };
-export const sharedAgentDesk = { x: 1.65, z: 3.4, height: .79, width: .99, depth: .55 };
+export const room = { width: 15.6, depth: 10.2, height: 2.87, margin: .1875 };
+export const sharedTable = { x: 7.65, z: 2.43, height: .788, radiusX: 2.155, radiusZ: .785 };
+export const sharedAgentDesk = { x: 2.38, z: room.depth * .27, height: .797, width: 2.39, depth: 2.39 };
+export const ownerDesk = { x: room.width - 1.989, z: room.depth - 1.847, yaw: 0 };
+export const workstation = {
+  width: 1.6, ownerWidth: 2.04, depth: .83, height: .765,
+  chair: -.709, keyboard: -.255, monitor: .226,
+};
+export const lounge = { x: room.width - 2.477, z: 1.334 };
 
 export function fileTripFrame(home, table, progress, files) {
   const elapsed = Math.max(0, Math.min(progress, 1));
@@ -27,22 +34,38 @@ function robotTripFrame(door, caller, station, progress, files) {
   };
 }
 
-export const agentDoor = { x: .1, z: 3.4 };
-export const sharedAgentSeat = { x: sharedTable.x + sharedTable.radiusX + .2, z: sharedTable.z };
-export const rosterSeat = { x: sharedTable.x - sharedTable.radiusX - .2, z: sharedTable.z };
+export const agentDoor = { x: .1, z: room.depth / 2 };
+export const sharedAgentSeat = { x: sharedTable.x + sharedTable.radiusX + .22, z: sharedTable.z, yaw: -Math.PI / 2 };
+export const rosterSeat = { x: sharedTable.x - sharedTable.radiusX - .22, z: sharedTable.z, yaw: Math.PI / 2 };
 export const sharedTableSeats = [
   rosterSeat,
   sharedAgentSeat,
-  ...[-1, 1].flatMap(side => [-.78, 0, .78].map(offset => ({
+  ...[-1, 1].flatMap(side => [-1.18, 0, 1.18].map(offset => ({
     x: sharedTable.x + offset,
-    z: sharedTable.z + side * (sharedTable.radiusZ + .26),
-    facingBack: side > 0,
+    z: sharedTable.z + side * (offset ? .876 : 1.02),
+    yaw: side > 0 ? Math.PI : 0,
   }))),
 ];
-export const employeeDesks = [3.96, 5.74].flatMap(z => [4.20, 6.50].map(x => ({ x, z })));
+export const employeeDesks = [5.71, 8.866].flatMap(z => [
+  { x: 5.82, z, yaw: Math.PI / 2 }, { x: 9.48, z, yaw: -Math.PI / 2 },
+]);
+
+// Local +z points from the chair to the screen, for all three desk orientations.
+export function deskPoint({ x, z, yaw }, across, forward) {
+  return {
+    x: x + across * Math.cos(yaw) + forward * Math.sin(yaw),
+    z: z - across * Math.sin(yaw) + forward * Math.cos(yaw),
+  };
+}
+
+export function chairPosition(desk) {
+  if (desk.tableSeat) return desk.tableSeat;
+  const { x, z, yaw } = desk;
+  return desk.shared ? { x, z, yaw } : { ...deskPoint(desk, 0, workstation.chair), yaw };
+}
 
 // Reuse slots once the previous job has left. Old project history cannot push new
-// stations out of the workspace. Keep the middle lane clear for the door and desk.
+// stations out of the workspace. Fill facing pairs before starting the next row.
 export function agentWorkplaces(jobs, travelMs, idleMs) {
   const freeAt = [];
   const slots = jobs.map(job => {
@@ -54,15 +77,16 @@ export function agentWorkplaces(jobs, travelMs, idleMs) {
       ? Math.max(start + travelMs, job.routedAt) + 2 * travelMs + idleMs : Infinity;
     return slot;
   });
-  const columns = Math.max(3, Math.ceil(Math.sqrt(freeAt.length / 2)));
-  const rows = Math.max(3, Math.ceil(freeAt.length / (columns * 2)));
-  const scale = Math.min(1, 3 / columns, 3 / rows);
+  const columns = Math.max(2, 2 * Math.ceil(Math.sqrt(freeAt.length) / 2));
+  const rows = Math.max(2, Math.ceil(freeAt.length / columns));
+  const scale = 2 / Math.max(columns, rows);
   const places = new Map(jobs.map((job, index) => {
     const slot = slots[index];
-    const cell = Math.floor(slot / 2);
-    const x = .30 + (cell % columns + .5) * 2.65 / columns;
-    const z = (slot % 2 ? 4.12 : .55) + (Math.floor(cell / columns) + .5) * 1.78 / rows;
-    return [job.id, { kind:'station', job, x, z, scale }];
+    const column = slot % columns, row = Math.floor(slot / columns);
+    const x = sharedAgentDesk.x + (column / (columns-1) - .5) * (sharedAgentDesk.width - .902 * scale);
+    const z = sharedAgentDesk.z + (row / (rows-1) - .5) * (sharedAgentDesk.depth - .824 * scale);
+    const yaw = slot % 2 ? -Math.PI/2 : Math.PI/2;
+    return [job.id, { kind:'station', job, x, z, yaw, scale }];
   }));
   const lastJob = new Map();
   for (const place of places.values()) {
@@ -102,8 +126,8 @@ export function agentIdlePosition(recipient, station, elapsedMs, travelMs) {
   };
 }
 
-export const chargingDock = { x: 7.75, z: 2.52 };
-export const waterDispenser = { x: 9.85, z: 2.52 };
+export const chargingDock = { x: lounge.x + 2.088, z: lounge.z + .121 };
+export const waterDispenser = { x: lounge.x - 2.093, z: lounge.z + .32 };
 
 export function seatPosition(from, seat, elapsed, travelMs) {
   const t = Math.min(1, elapsed / travelMs);
@@ -184,30 +208,31 @@ export function visitorPositions(desks, visits) {
   const employees = new Map(desks.filter(desk => desk.kind === 'employee').map(desk => [desk.member.id, desk]));
   const positions = new Map();
   if (!visits.size) return positions;
-  const seats = [...desks.map(desk => ({x:desk.x, z:desk.z + (desk.kind === 'manager' ? 1.08 : -.41)})),
-    rosterSeat, sharedAgentSeat];
+  const seats = [...desks.map(chairPosition), ...sharedTableSeats];
   const available = [];
-  for (let z = 1.08; z < 6.6; z += .54) {
-    for (let x = 3.05; x < 7.52; x += .55) {
-      const byDesk = employeeDesks.some(desk => Math.abs(x - desk.x) < 1.04 && z > desk.z - .28 && z < desk.z + 1.05);
-      const byTable = Math.abs(x - sharedTable.x) < sharedTable.radiusX + .23 && Math.abs(z - sharedTable.z) < sharedTable.radiusZ + .52;
-      if (!byDesk && !byTable && seats.every(seat => Math.hypot(x - seat.x, z - seat.z) > .55)) available.push({x,z});
+  for (let z = 1.7; z < room.depth; z += .72) {
+    for (let x = 4.05; x < 11.6; x += .74) {
+      const byDesk = employeeDesks.some(desk => Math.abs(x - desk.x) <= .72 && Math.abs(z - desk.z) <= 1.05);
+      const byPlanter = Math.abs(x - sharedTable.x) < .72 && employeeDesks.some(desk => Math.abs(z - desk.z) < 1.2);
+      const byTable = Math.abs(x - sharedTable.x) < sharedTable.radiusX + .45 && Math.abs(z - sharedTable.z) < sharedTable.radiusZ + .5;
+      if (!byDesk && !byPlanter && !byTable && seats.every(seat => Math.hypot(x - seat.x, z - seat.z) > .7)) available.push({x,z});
     }
   }
   for (const [id] of employees) {
     const host = employees.get(visits.get(id));
     if (!host) continue;
-    const distance = point => Math.hypot(point.x - host.x, point.z - (host.z - .41));
+    const chair = chairPosition(host);
+    const distance = point => Math.hypot(point.x - chair.x, point.z - chair.z);
     available.sort((a,b) => distance(a) - distance(b));
     if (available.length) positions.set(id, available.shift());
   }
   return positions;
 }
 
-export function officeDesks(members, managerDeskCount = 0, agents = [], weeklyRoles = [], weeklyRanking = []) {
+export function officeDesks(members, managerDeskCount = 0, agents = [], weeklyRoles = [], weeklyRanking = [], tableSeats = []) {
   const desks = [];
   const owner = members.find(member => member.role === 'owner');
-  if (owner) desks.push({ kind: 'owner', member: owner, x: 9.2, z: 5.4 });
+  if (owner) desks.push({ kind: 'owner', member: owner, ...ownerDesk });
 
   const team = members.filter(member => member.role === 'employee').slice(0, 6);
   const ranked = new Map(weeklyRanking.map((id, index) => [id, index]));
@@ -219,17 +244,34 @@ export function officeDesks(members, managerDeskCount = 0, agents = [], weeklyRo
     const member = team.find(employee => employee.id === role.memberId);
     if (member && !Array.from(occupants.values()).includes(member)) occupants.set(role.seat, member);
   }
+  const reserved = new Set(tableSeats.map(worker => worker.seat));
+  const assigned = new Map(tableSeats.filter(worker => worker.memberId != null)
+    .map(worker => [worker.memberId, sharedTableSeats[worker.seat - 1]]));
+  function findChair(preferred, member) {
+    if (assigned.has(member?.id)) return assigned.get(member.id);
+    const seat = [preferred, 3, 5, 4, 6, 8, 7, 1, 2].find(number => !reserved.has(number));
+    if (seat) {
+      reserved.add(seat);
+      return sharedTableSeats[seat - 1];
+    }
+    // A full company roster keeps its eight seats. Visitors stand beside the table.
+    const place = sharedTableSeats[preferred - 1];
+    return { ...place, z: place.z + (place.yaw ? .85 : -.85), standing:true };
+  }
   team.forEach((member, index) => {
-    const seat = employeeDesks[index] ?? { x: sharedTable.x + (index - 4.5) * 1.55, z: sharedTable.z - .40, shared:true };
+    const seat = employeeDesks[index] ?? { ...findChair(index === 4 ? 3 : 5, member), shared:true };
     const employee = { kind:'employee', member, ...seat };
     if (Array.from(occupants.values()).includes(member)) employee.away = true;
     desks.push(employee);
   });
   for (let i = 0; i < count; i++) {
-    const x = sharedTable.x + (i - (count - 1) / 2) * 1.55;
-    const desk = { kind:'manager', number:i + 1, x, z:sharedTable.z - .12, shared:true };
+    const chair = findChair(count === 1 ? 7 : 6 + 2*i, occupants.get(i+1));
+    const desk = { kind:'manager', number:i + 1, ...chair, shared:true };
     if (occupants.has(desk.number)) desk.member = occupants.get(desk.number);
     desks.push(desk);
+  }
+  for (const desk of desks) {
+    if (!desk.away && assigned.has(desk.member?.id)) desk.tableSeat = assigned.get(desk.member.id);
   }
   return desks;
 }

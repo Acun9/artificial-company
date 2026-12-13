@@ -603,7 +603,7 @@ function renderEmptyOffice() {
     <nav class="setup-controls" aria-label="${t.personalSettings}">${profile?.required ? button('edit-profile', t.profile.edit, '', 'secondary') : ''}
     ${button('company-setup', t.personalSettings, '', 'secondary')}
     ${button('logout', t.signOut, 'logout', 'secondary')}</nav></main>`;
-  releaseOffice = mountOffice(root.querySelector('.office-canvas'), [], null, { setupOffice: true });
+  startScene([], { setupOffice: true });
 }
 
 function officeLayoutDialog() {

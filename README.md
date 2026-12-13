@@ -4,7 +4,7 @@
 
 Give a Codex manager a brief, watch a developer pass the file to a tester, and open the delivery at your desk. Artificial Company brings people and Codex agents into one local office.
 
-![Two agents working beside a team in the local office, with the shared table in the center](docs/office.png)
+![Four agents face each other at a square table, with two pairs of employee desks below the shared worktable](docs/office.png)
 
 [Download the 42-second demo (WebM, 1 MB)](https://raw.githubusercontent.com/Acun9/artificial-company/main/docs/brief-to-delivery.webm) · [Start on Windows](#run-on-windows) · [Try a human task](#try-it-with-two-accounts) · [Send an agent brief](#get-your-first-agent-delivery)
 
@@ -76,9 +76,9 @@ Open a regular browser window for the owner and a private window or another brow
 | 5 | Employee | Read the review note, add a link as your submission evidence and select **Submit work** again. |
 | 6 | Owner | Enter a review note and select **Approve**. Refresh both windows and reopen the task. Both accounts see **Approved** and the history from assignment through approval. |
 
-After signing in, the office fills the browser window. Select the oval shared worktable to open **My tasks**. Switch to **Help board**, **Performance**, or **Team** from the same board. When you close and reopen the board, it starts on **My tasks**. Find Alex’s blue desk by its project color. As the task moves from **Assigned** to **In review**, **Changes requested** and **Approved**, the desk and the task card update together. Hover over, focus or select the avatar to read its task status. When Alex has several tasks, the avatar shows a count for each status. The owner can inspect everyone’s work on the project. Employees can inspect their own work.
+After signing in, the office fills the browser window. Select the oval shared worktable to open **My tasks**. Switch to **Help board**, **Performance**, or **Team** from the same board. When you close and reopen the board, it starts on **My tasks**. Look for Alex’s name above the chair and the project color on the notebook. As the task moves from **Assigned** to **In review**, **Changes requested** and **Approved**, the desk and the task card update together. Hover over, focus or select the avatar to read its task status. When Alex has several tasks, the avatar shows a count for each status. The owner can inspect everyone’s work on the project. Employees can inspect their own work.
 
-The owner sits at the lower-right desk. Four individual desks sit in two rows below the shared worktable. Additional employees and agents can sit at the shared worktable.
+The owner sits at the lower-right desk. Four individual desks face each other in pairs below the shared worktable. Additional employees and agents can sit at the shared worktable.
 
 Choose a **Reviewer** when creating a task. While the submission is in review, the selected reviewer and the owner can each inspect it, approve it or request changes. Employees cannot review their own work. Changing a default reviewer in **Team settings** leaves existing assignments intact.
 
@@ -92,7 +92,7 @@ For a local appeal trial, set `AC_TRIAL_APPEAL_REVIEWER` to a separate employee 
 
 Sign in to the local Codex CLI, then open the shared worktable as the company owner. In **Project roster**, configure a manager and the other Codex models for the project. Open **Project agent jobs**, enter a text brief, and select **Send to manager**. The configured manager chooses the first worker from that project’s roster. Workers can delegate to a child job or hand work to a successor from the same roster. Open the job from the same panel to follow progress and read its text deliverable or failure. The manager can also add a named Codex developer to the current project through a brief. The new developer appears in **Project roster** and can receive work from that project.
 
-Jobs appear in the office when they are called. A robot enters through the door in the middle of the left wall, collects a file at its caller’s desk and works in an available spot around the sub-agent table. After completion it carries the file to the recipient, which can be another agent. After one minute without work, the robot visits the upper-right lounge to recharge or refill water. After five idle minutes it leaves through the same door. When plugin metadata is available for a job, the owner sees it with the robot or station.
+Jobs appear in the office when they are called. A robot enters through the door in the middle of the left wall, collects a file at its caller’s desk and takes an open spot on the square agent table. After completion it carries the file to the recipient, which can be another agent. After one minute without work, the robot visits the upper-right lounge to recharge or refill water. After five idle minutes it leaves through the same door. When plugin metadata is available for a job, the owner sees it with the robot or station.
 
 In legacy prototype offices, select the sub-agent table in the left workspace to open **Agents**. Employees can request an agent there. The company owner and active weekly managers can grant or revoke creation permission and approve or reject pending requests from the same desk. Employees with creation permission can create their own agents directly. Requests from a parent agent always require their own approval. A pending or rejected request occupies no personal desk.
 

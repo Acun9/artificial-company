@@ -37,6 +37,56 @@ async function serveOfficeBuild(page) {
   await page.route('**/*.woff2', route => route.abort());
 }
 
+test('agent and shared table names stay separate and leave the square desk clickable', async t => {
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath:process.env.CHROME_PATH } : { channel:'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL:'https://office.test', reducedMotion:'reduce' });
+  await serveOfficeBuild(page);
+  const user = {id:1, name:'Ada', role:'owner'};
+  const colleague = {id:2, name:'Ece', role:'employee'};
+  const team = ['Can','Lina','Mert','Lee','Ali'].map((name,i) => ({id:i+3,name,role:'employee'}));
+  const tableSeats = ['Ece','Sam','Deniz','Alex','Maya','Emre','Jo','Riley'].map((name,index) =>
+    ({ seat:index+1, name, kind:index % 2 ? 'agent' : 'human', memberId:index === 0 ? 2 : null }));
+  const createdAt = new Date(Date.now() - 10000).toISOString();
+  const agentJobs = ['Atlas','Nova','Vega','Mira'].map((name,id) =>
+    ({ id:id+1, name, status:'running', createdAt, caller:{kind:'human',id:1} }));
+  await page.route('**/api/state', route => route.fulfill({json:{
+    user, members:[user,colleague,...team], tableSeats, company:{id:1,name:'Office'}, project:{id:2,name:'Office'},
+    tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}, agents:[], agentJobs
+  }}));
+  await page.route('**/api/profile', route => route.fulfill({json:{required:false,card:{}}}));
+  await page.goto('/');
+  const desk = page.getByRole('button', {name:'Shared agent desk',exact:true});
+  await page.locator('[data-agent-phase="working"]').last().waitFor();
+  for (const [width,height] of [[1440,900],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const table = await desk.boundingBox();
+    const labels = await page.locator('[data-agent-phase="working"]').evaluateAll(nodes =>
+      nodes.map(node => node.getBoundingClientRect().toJSON()));
+    assert.equal(labels.length, 4);
+    for (const [index,label] of labels.entries()) {
+      assert.ok(label.bottom <= table.y + table.height * .7, 'name stays above the station');
+      assert.ok(label.left >= 0 && label.right <= width);
+      for (const other of labels.slice(index+1)) {
+        assert.ok(label.right <= other.left || other.right <= label.left ||
+          label.bottom <= other.top || other.bottom <= label.top, 'labels do not overlap');
+      }
+    }
+    await desk.click({ trial:true, timeout:3000 });
+    const seated = page.locator('[data-table-seat]');
+    assert.equal(await seated.count(), 8);
+    assert.equal(await page.locator('.avatar-name').filter({hasText:'Ece'}).count(), 1);
+    const sharedNames = page.locator('[data-table-seat], [data-desk="member-6"] .avatar-name, [data-desk="member-7"] .avatar-name');
+    assert.ok(await sharedNames.evaluateAll(names => {
+      const boxes = names.map(name => name.getBoundingClientRect());
+      return boxes.every((a,i) => boxes.slice(i+1).every(b =>
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+    }), 'the eight seats and nearby employees have separate labels');
+  }
+});
+
 test('a staffed office shares the worktable and sends an idle agent to the lounge and door', async t => {
   const browser = await chromium.launch(process.env.CHROME_PATH
     ? { executablePath:process.env.CHROME_PATH } : { channel:'chrome' });
