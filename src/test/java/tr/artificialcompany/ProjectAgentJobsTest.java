@@ -20,20 +20,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 class ProjectAgentJobsTest {
     @Test
-    void oneOwnerGetsSeparateHandoffsOnTwoProjects(@TempDir Path workspaces) {
+    void oneCompanyTeamHandlesSeparateHandoffsOnTwoProjects(@TempDir Path workspaces) {
         withDatabase(db -> {
             var jobs = new ProjectAgentJobs(db);
             var alpha = createProject(db);
             var beta = addProject(db, alpha.companyId());
             var owner = accessFor(db, alpha);
+            addRoster(db, alpha, new RosterRole("manager", 0), "lead");
+            addRoster(db, alpha, new RosterRole("developer", 1), "dev");
             for (var project : List.of(alpha, beta)) {
                 String tag = project.equals(alpha) ? "alpha" : "beta";
                 var selected = new OfficeAccess(db, false).agentProject(owner, project.projectId());
-                addRoster(db, project, new RosterRole("manager", 0), tag + "-lead");
-                addRoster(db, project, new RosterRole("developer", 1), tag + "-dev");
                 var root = jobs.requestManagerBrief(selected, "Deliver a draft");
                 new ProjectAgentExecution(jobs, (dir, request) -> {
-                    assertTrue(request.model().startsWith(tag + "-"));
+                    assertTrue(List.of("lead", "dev").contains(request.model()));
                     String reply = request.model().endsWith("lead")
                             ? "{\"action\":\"handoff\",\"target\":\"developer:1\",\"instructions\":\"Write\",\"answer\":\"Plan\"}"
                             : "{\"action\":\"deliver\",\"answer\":\"" + tag + " draft\"}";
@@ -45,6 +45,46 @@ class ProjectAgentJobsTest {
                 assertEquals(2, jobs.list(selected).size());
                 assertThrows(ApiFailure.class, () -> jobs.work(project.equals(alpha) ? beta : alpha, root.id()));
             }
+        });
+    }
+
+    @Test
+    void existingProjectsMergeOnceWithoutLosingSeatsOrRepeatedDevelopers() {
+        withDatabase(db -> {
+            var alpha = createProject(db);
+            var beta = addProject(db, alpha.companyId());
+            var other = createProject(db);
+            for (var project : List.of(alpha, beta, other)) {
+                db.update("""
+                        INSERT INTO ac_project_agent_role(company_id,project_id,role,position,model,agent_name)
+                        SELECT ?, ?, role, pos, model, name FROM (VALUES
+                            ('manager',0,?,NULL), ('developer',1,'dev',NULL), ('developer',2,'dev',NULL),
+                            ('developer',1000000,'dev','Atlas')) AS roles(role,pos,model,name)
+                        """, project.companyId(), project.projectId(), project.equals(beta) ? "lead-beta" : "lead");
+            }
+            db.update("""
+                    INSERT INTO ac_company_table_seat(company_id, seat, kind, name, agent_role, agent_position, agent_project_id)
+                    VALUES (?, 1, 'agent', 'Atlas', 'developer', 1000000, ?)
+                    """, alpha.companyId(), beta.projectId());
+            var jobs = new ProjectAgentJobs(db);
+            var owner = accessFor(db, alpha);
+            long oldJob = db.queryForObject("""
+                    INSERT INTO ac_project_agent_job(company_id,project_id,human_caller_id,roster_role,roster_position,model,input,name)
+                    VALUES (?,?,?,'developer',1000000,'dev','Previous brief','Atlas') RETURNING id
+                    """, Long.class, beta.companyId(), beta.projectId(), owner.user().id());
+            var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+            schema.execute(db.getDataSource());
+            assertEquals(5, jobs.roster(alpha).size());
+            assertEquals(jobs.roster(alpha), jobs.roster(beta));
+            assertEquals(4, jobs.roster(other).size());
+            var atlas = jobs.work(beta, oldJob);
+            assertEquals("Previous brief", atlas.input());
+            assertEquals(List.of("Atlas"), jobs.agentNames(alpha, new RosterRole("developer", atlas.job().rosterPosition())));
+            assertEquals(atlas.job().rosterPosition(), db.queryForObject(
+                    "SELECT agent_position FROM ac_company_table_seat WHERE company_id = ?", Integer.class, alpha.companyId()));
+            db.update("UPDATE ac_company_agent_role SET active = false WHERE company_id = ?", alpha.companyId());
+            schema.execute(db.getDataSource());
+            assertTrue(jobs.roster(alpha).isEmpty());
         });
     }
 
@@ -354,7 +394,6 @@ class ProjectAgentJobsTest {
             assertEquals("Final approved answer", jobs.work(project, manager.id()).deliverable());
             assertEquals(new Participant("human", human.user().id()), jobs.work(project, manager.id()).job().recipient());
 
-            addRoster(db, siblingProject, new RosterRole("manager", 0), "different-manager");
             var staffing = jobs.requestManagerBrief(human, "Add a developer named Ada");
             var staffingReplies = new ArrayDeque<>(List.of(
                     "{\"action\":\"create_agent\",\"name\":\"Ada\",\"model\":\"codex-developer\"}",
@@ -363,9 +402,9 @@ class ProjectAgentJobsTest {
                     new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
                             staffingReplies.remove(), false, "", false), workspaces).run(project, staffing.id());
             assertEquals("Ada is on the roster", jobs.work(project, staffing.id()).deliverable());
-            assertEquals(List.of("Ada"), db.queryForList(
-                    "SELECT agent_name FROM ac_project_agent_role WHERE project_id = ? AND agent_name IS NOT NULL",
-                    String.class, project.projectId()));
+            assertEquals(List.of("Ada"), jobs.roster(siblingProject).stream()
+                    .flatMap(role -> jobs.agentNames(siblingProject, role).stream()).toList());
+            assertTrue(jobs.roster(otherProject).isEmpty());
             var foreignStaffing = jobs.requestManagerBrief(human, "Attempt creation in a different project");
             new ProjectAgentExecution(jobs, (workspace, request) ->
                     new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
@@ -373,7 +412,8 @@ class ProjectAgentJobsTest {
                                     + siblingProject.projectId() + "}", false, "", false), workspaces)
                     .run(project, foreignStaffing.id());
             assertEquals("invalid_response", jobs.work(project, foreignStaffing.id()).failure());
-            assertEquals(List.of(new RosterRole("manager", 0)), jobs.roster(siblingProject));
+            assertEquals(jobs.roster(project), jobs.roster(siblingProject));
+            assertEquals(4, jobs.roster(siblingProject).size());
             var review = jobs.requestRepositoryReview(human, 123L);
             var reviewExecution = new ProjectAgentExecution(jobs, (workspace, request) ->
                     new LocalCodexJobRunner.Result(LocalCodexJobRunner.Outcome.SUCCEEDED, 0,
@@ -500,7 +540,7 @@ class ProjectAgentJobsTest {
             jobs.seatWorker(project, seatManager.id(), null, null, developer);
             jobs.seatWorker(project, seatManager.id(), null, null, tester);
             for (int i = 0; i < 3; i++) {
-                var slot = new RosterRole("developer", i);
+                var slot = new RosterRole("developer", i + 5);
                 addRoster(db, siblingProject, slot, "model-" + i);
                 jobs.seatWorker(siblingProject, otherManager.id(), null, null, slot);
             }
@@ -555,7 +595,7 @@ class ProjectAgentJobsTest {
     }
 
     private void addRoster(JdbcTemplate db, Project project, RosterRole role, String model) {
-        db.update("INSERT INTO ac_project_agent_role (company_id, project_id, role, position, model) VALUES (?, ?, ?, ?, ?)",
-                project.companyId(), project.projectId(), role.role(), role.position(), model);
+        db.update("INSERT INTO ac_company_agent_role (company_id, role, position, model) VALUES (?, ?, ?, ?)",
+                project.companyId(), role.role(), role.position(), model);
     }
 }

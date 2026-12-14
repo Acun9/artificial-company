@@ -49,16 +49,18 @@ test('agent and shared table names stay separate and leave the square desk click
   const tableSeats = ['Ece','Sam','Deniz','Alex','Maya','Emre','Jo','Riley'].map((name,index) =>
     ({ seat:index+1, name, kind:index % 2 ? 'agent' : 'human', memberId:index === 0 ? 2 : null }));
   const createdAt = new Date(Date.now() - 10000).toISOString();
-  const agentJobs = ['Atlas','Nova','Vega','Mira'].map((name,id) =>
-    ({ id:id+1, name, status:'running', createdAt, caller:{kind:'human',id:1} }));
+  const deskAgents = ['Atlas','Nova','Vega','Mira'].map((name,position) => ({name,position,role:'developer'}));
+  const agentJobs = deskAgents.map(({name,position,role}) =>
+    ({ id:position+1, name, rosterPosition:position, rosterRole:role, status:'running', createdAt, caller:{kind:'human',id:1} }));
   await page.route('**/api/state', route => route.fulfill({json:{
     user, members:[user,colleague,...team], tableSeats, company:{id:1,name:'Office'}, project:{id:2,name:'Office'},
-    tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}, agents:[], agentJobs
+    tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}, agents:[], agentJobs, deskAgents
   }}));
   await page.route('**/api/profile', route => route.fulfill({json:{required:false,card:{}}}));
   await page.goto('/');
   const desk = page.getByRole('button', {name:'Shared agent desk',exact:true});
   await page.locator('[data-agent-phase="working"]').last().waitFor();
+  assert.equal(await page.locator('.avatar-name:visible').filter({hasText:/^(Atlas|Nova|Vega|Mira)$/}).count(), 4);
   for (const [width,height] of [[1440,900],[390,844]]) {
     await page.setViewportSize({width,height});
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -87,7 +89,7 @@ test('agent and shared table names stay separate and leave the square desk click
   }
 });
 
-test('a staffed office shares the worktable and sends an idle agent to the lounge and door', async t => {
+test('a named roster agent appears without a job and returns to the desk after its robot leaves', async t => {
   const browser = await chromium.launch(process.env.CHROME_PATH
     ? { executablePath:process.env.CHROME_PATH } : { channel:'chrome' });
   t.after(() => browser.close());
@@ -97,16 +99,23 @@ test('a staffed office shares the worktable and sends an idle agent to the loung
   await page.clock.install({time:now});
   const owner = {id:1, name:'Ada', role:'owner'};
   const employees = Array.from({length:6}, (_, i) => ({id:i+2, name:'Employee ' + (i+1), role:'employee'}));
-  const job = {id:9, name:'Developer', status:'delivered', createdAt:new Date(now-20000).toISOString(),
+  const job = {id:9, name:'Nova', rosterRole:'developer', rosterPosition:1000000,
+    status:'delivered', createdAt:new Date(now-20000).toISOString(),
     finishedAt:new Date(now-5000).toISOString(), caller:{kind:'human', id:1}, recipient:{kind:'human',id:1}};
+  const deskAgents = [{role:'developer',position:1000000,name:'Nova'}];
   await page.route('**/api/state', route => route.fulfill({json:{
     user:owner, members:[owner,...employees], company:{id:1,name:'Office'}, project:{id:2,name:'Office'},
-    tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}, agents:[], agentJobs:[job]
+    tasks:[], helpRequests:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}, agents:[], agentJobs:[job], deskAgents
   }}));
   await page.route('**/api/profile', route => route.fulfill({json:{required:false,card:{}}}));
   await page.goto('/');
   const robot = page.locator('[data-agent-job="9"]');
   await robot.and(page.locator('[data-agent-phase="idle"]')).waitFor();
+  const nova = page.locator('.avatar-name:visible').filter({hasText:'Nova'});
+  assert.equal(await nova.count(), 1);
+  deskAgents.push({role:'developer',position:1000001,name:'Atlas'});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('.avatar-name').filter({hasText:'Atlas'}).waitFor({timeout:4000});
   assert.equal(await page.locator('[data-desk-kind="employee"]').count(),6);
   await page.getByRole('button',{name:'Shared agent desk',exact:true}).waitFor();
   await page.clock.fastForward(65000);
@@ -116,8 +125,10 @@ test('a staffed office shares the worktable and sends an idle agent to the loung
   await robot.and(page.locator('[data-activity="water"]')).waitFor();
   await page.clock.fastForward(210000);
   await robot.waitFor({state:'hidden'});
+  assert.equal(await nova.count(), 1);
+  assert.equal(await page.locator('[data-agent-job]:visible').count(), 0);
   await page.getByRole('button',{name:'Shared worktable',exact:true}).click();
-  await page.getByRole('button',{name:'Project roster',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Company roster',exact:true}).waitFor();
 });
 
 test('an employee sees agent status and loses an open text delivery when access is revoked', async t => {
@@ -234,6 +245,8 @@ test('the project worktable sends a brief to the manager and reviews a selected 
   await page.goto('/');
   await page.locator('.office-panel').waitFor();
   assert.equal(await page.locator('[data-desk-kind="agent"], [data-agent-job]').count(), 0);
+  assert.equal(await page.locator('.avatar-name:visible').filter({hasText:'Roster entry'}).count(), 1,
+    'an approved drafting agent shares the square table without creating a job');
   await page.getByRole('button', { name:'Shared worktable', exact:true }).click();
   await page.getByRole('button', { name:'Project agent jobs' }).click();
   const jobs = page.getByRole('dialog');
@@ -1369,11 +1382,61 @@ test('weekly reviewers can publish office changes only during their own term', {
   await appearanceAction.waitFor({ state: 'detached' });
 });
 
+test('the square desk keeps the company team after a save, reload and switch to an empty project', { timeout: 60_000 }, async t => {
+  const { owner, ownerDialog } = await staffedOffice(t);
+  await owner.route('**/api/company/codex-cli/status', route => route.fulfill({ json:{ status:'ready' } }));
+  const desk = owner.getByRole('button', {name:'Shared agent desk', exact:true});
+  const names = owner.locator('.office-miniature .avatar-name:visible').filter({hasText:/^codex-/});
+  const deskImage = async () => {
+    const box = await desk.boundingBox();
+    return owner.locator('.office-miniature canvas').evaluate(async (canvas, {x,y,width,height}) => {
+      const scale = canvas.width / canvas.clientWidth;
+      const pixels = canvas.getContext('2d').getImageData(x*scale, y*scale, width*scale, height*scale).data;
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', pixels)));
+    }, box);
+  };
+  const empty = await deskImage();
+  async function openRoster() {
+    await openBoard(owner);
+    await owner.getByRole('button', {name:'Company roster', exact:true}).click();
+  }
+  async function closeRoster() {
+    await ownerDialog.getByRole('button', {name:'Close', exact:true}).click();
+    await owner.getByRole('button', {name:'Close board'}).click();
+    await desk.waitFor();
+  }
+  await openRoster();
+  await ownerDialog.getByLabel('Manager', {exact:true}).fill('codex-lead');
+  await ownerDialog.getByLabel('Developers (one model per line)').fill('codex-dev\ncodex-dev');
+  await ownerDialog.getByRole('button', {name:'Save', exact:true}).click();
+  await closeRoster();
+  const expected = ['codex-lead', 'codex-dev', 'codex-dev'];
+  assert.deepEqual(await names.allTextContents(), expected);
+  assert.notDeepEqual(await deskImage(), empty, 'avatars are drawn on the canvas as well as labelled');
+  assert.equal(await owner.locator('[data-agent-job]').count(), 0);
+  await owner.reload();
+  await desk.waitFor();
+  assert.deepEqual(await names.allTextContents(), expected);
+  await openRoster();
+  await ownerDialog.getByLabel('New project name').fill('Empty office');
+  await ownerDialog.getByRole('button', {name:'Create project', exact:true}).click();
+  await ownerDialog.getByRole('option', {name:'Empty office'}).waitFor({state:'attached'});
+  await closeRoster();
+  assert.deepEqual(await names.allTextContents(), expected);
+  await openRoster();
+  assert.equal(await ownerDialog.getByRole('textbox', {name:'Manager', exact:true}).inputValue(), 'codex-lead');
+  await ownerDialog.getByLabel('Tester', {exact:true}).fill('codex-test');
+  await ownerDialog.getByRole('button', {name:'Save', exact:true}).click();
+  await ownerDialog.locator('select[name="rosterProject"]').selectOption({label:projectName});
+  await closeRoster();
+  assert.deepEqual(await names.allTextContents(), [...expected, 'codex-test']);
+});
+
 test('the owner grants and revokes access to text jobs in the selected project', { timeout: 45_000 }, async t => {
   const { owner, ownerDialog, employee, expectRevocation } = await staffedOffice(t);
   await owner.route('**/api/company/codex-cli/status', route => route.fulfill({ json:{ status:'ready' } }));
   await openBoard(owner);
-  await owner.getByRole('button', { name:'Project roster', exact:true }).click();
+  await owner.getByRole('button', { name:'Company roster', exact:true }).click();
   const grant = ownerDialog.getByRole('button', { name:'Grant access', exact:true });
   const revoke = ownerDialog.getByRole('button', { name:'Revoke access', exact:true });
   await grant.click();
@@ -1388,7 +1451,7 @@ test('the owner grants and revokes access to text jobs in the selected project',
   await revoke.click();
   await grant.waitFor();
   await ownerDialog.getByRole('button', {name:'Close', exact:true}).click();
-  await owner.getByRole('button', {name:'Project roster', exact:true}).click();
+  await owner.getByRole('button', {name:'Company roster', exact:true}).click();
   await grant.waitFor();
   await employee.bringToFront();
   await openBoard(employee);

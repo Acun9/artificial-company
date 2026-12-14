@@ -503,7 +503,7 @@ async function refreshProjectJob(details) {
 }
 
 function textAccessControls(readers = []) {
-  return `<section class="form-stack"><h3>${t.textAccess}</h3>
+  return `<section class="form-stack" data-text-access><h3>${t.textAccess}</h3>
     ${readers.length ? `<p class="muted">${t.textAccessHelp}</p>
       ${readers.map(reader => `<form data-form="text-access" data-reader="${reader.id}">
         <div class="person-row text-reader"><strong>${html(reader.name)} · #${reader.id}</strong>
@@ -514,17 +514,20 @@ function textAccessControls(readers = []) {
 
 function projectRosterDialog(details) {
   const roles = details.roles;
+  const models = role => html(roles.filter(item => item.role === role && !item.name).map(item => item.model).join('\n'));
   return `${dialogHeader(t.projectRoster)}<div class="modal-body form-stack">
     <form class="form-stack" data-form="project-roster">
-      <label class="field"><span id="roster-project-label">${t.rosterProject}</span><select name="rosterProject" aria-labelledby="roster-project-label">${namedOptions(details.projects, project => project.name, details.projectId)}</select></label>
       <p>${t.rosterCodex} · ${t.codexStatus[details.cliStatus]}</p>
-      <label class="field"><span>${t.rosterManager}</span><input name="manager" maxlength="100" value="${html(roles.find(item => item.role === 'manager')?.model)}"></label>
-      <label class="field"><span>${t.rosterDevelopers}</span><textarea name="developers">${html(roles.filter(item => item.role === 'developer' && !item.name).map(item => item.model).join('\n'))}</textarea></label>
-      <label class="field"><span>${t.rosterTester}</span><input name="tester" maxlength="100" value="${html(roles.find(item => item.role === 'tester')?.model)}"></label>
+      <p class="muted">${t.rosterHelp}</p>
+      <label class="field"><span>${t.rosterManager}</span><textarea name="manager" rows="1">${models('manager')}</textarea></label>
+      <label class="field"><span>${t.rosterDevelopers}</span><textarea name="developers" rows="2">${models('developer')}</textarea></label>
+      <label class="field"><span>${t.rosterTester}</span><textarea name="tester" rows="1">${models('tester')}</textarea></label>
       ${roles.some(item => item.name) ? `<ul>${roles.filter(item => item.name).map(item =>
         `<li>${html(item.name)} · ${html(item.model)}</li>`).join('')}</ul>` : ''}
       ${formMessage()}${submit(t.saveReviewer, 'primary', details.cliStatus === 'ready' ? '' : 'disabled')}
     </form>
+    <label class="field"><span id="roster-project-label">${t.rosterProject}</span><select name="rosterProject" aria-labelledby="roster-project-label">${namedOptions(details.projects, project => project.name, details.projectId)}</select></label>
+    <p class="muted">${t.rosterProjectHelp}</p>
     ${textAccessControls(details.textReaders)}
     <form class="form-stack" data-form="roster-project-create">${field('name', t.rosterNewProject, 'text', 'maxlength="100"')}
       ${formMessage()}${submit(t.rosterCreateProject, 'secondary')}</form></div>`;
@@ -920,6 +923,7 @@ function openDialog(details, trigger) {
   renderDialog(details);
   dialog.showModal();
   const initialField = { 'personal-settings': '[data-language]', 'office-layout': '[data-manager-desks]',
+    'project-roster': 'textarea[name="manager"]',
     'weekly-appearance': 'select[name="preset"]', 'project-jobs': 'textarea[name="brief"]' }[details.kind];
   if (details.kind !== 'detail') dialog.querySelector(initialField || 'input')?.focus();
 }
@@ -1191,7 +1195,7 @@ async function mutate(path, body, completed, form) {
     ? dialog.querySelector('.task-detail > .form-message') : null;
   working = true;
   ++requestNumber;
-  // Roster forms share the same project. A change event during a save would be ignored.
+  // A project change event during a save would be ignored.
   const controls = originatingDialog?.kind === 'project-roster'
     ? dialog.querySelectorAll('button:enabled, select[name="rosterProject"]:enabled')
     : (form || root).querySelectorAll('button[type="submit"], button[data-action="logout"]');
@@ -1299,25 +1303,25 @@ document.addEventListener('change', async event => {
   if (control.matches('select[name="rosterProject"]') && activeDialog?.kind === 'project-roster' && !working) {
     const details = activeDialog;
     const projectId = Number(control.value);
-    const form = control.form;
+    const buttons = dialog.querySelectorAll('button:enabled');
     working = true;
     control.disabled = true;
-    form.querySelector('button[type="submit"]').disabled = true;
+    buttons.forEach(button => { button.disabled = true; });
     try {
-      const roster = await api(`company/projects/${projectId}/roster`);
+      const { textReaders } = await api(`company/projects/${projectId}/roster`);
       await selectAgentProject(projectId);
       if (activeDialog === details) {
-        Object.assign(details, roster, { projectId });
-        renderDialog(details);
-        dialog.querySelector('select[name="rosterProject"]').focus();
+        Object.assign(details, { textReaders, projectId });
+        dialog.querySelector('[data-text-access]').outerHTML = textAccessControls(textReaders);
       }
     } catch (error) {
       control.value = String(details.projectId);
-      reportError(form, error);
+      reportError(null, error);
     } finally {
       working = false;
       control.disabled = false;
-      form.querySelector('button[type="submit"]').disabled = false;
+      buttons.forEach(button => { button.disabled = false; });
+      control.focus();
     }
     return;
   }
@@ -1719,15 +1723,18 @@ document.addEventListener('submit', async event => {
         await selectAgentProject(project.id);
         details.projects.push(project);
         const textReaders = (details.textReaders ?? []).map(reader => ({ ...reader, allowed:false }));
-        Object.assign(details, { roles: [], textReaders, projectId: project.id });
-        renderDialog(details);
+        Object.assign(details, { textReaders, projectId: project.id });
+        dialog.querySelector('select[name="rosterProject"]').add(new Option(project.name, project.id, false, true));
+        dialog.querySelector('[data-text-access]').outerHTML = textAccessControls(textReaders);
+        form.reset();
       }, form);
     } else if (details.cliStatus === 'ready') {
-      const roles = [['manager', data.manager], ...data.developers.split('\n').map(model => ['developer', model]), ['tester', data.tester]]
-        .filter(([, model]) => model.trim()).map(([role, model]) => ({ role, model: model.trim() }));
-      mutate(`company/projects/${details.projectId}/roster`, { roles }, saved => {
+      const roles = [['manager', data.manager], ['developer', data.developers], ['tester', data.tester]]
+        .flatMap(([role, models]) => models.split('\n').map(model => model.trim()).filter(Boolean).map(model => ({ role, model })));
+      mutate(`company/projects/${details.projectId}/roster`, { roles }, async saved => {
         details.roles = saved.roles;
         notify('rosterSaved');
+        await sync();
       }, form);
     }
     return;

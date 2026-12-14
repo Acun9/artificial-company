@@ -31,12 +31,13 @@ function separateNames(labels) {
 
 export function mountOffice(container, members, studio, {
   managerDeskCount = 0, project: currentProject, tasks = [], user, helpRequests = [], agents = [], weeklyRoles = [],
-  weeklyRanking = [], tableSeats = [],
+  weeklyRanking = [], tableSeats = [], deskAgents = [],
   weeklyAppearance, pinnedDeskId, fileTrips = new Map(), agentJobsView = [], agentIdleMs = 5 * 60_000, workFiles = [], setupOffice = false,
   modernOffice = false, arrivingAt,
 } = {}) {
   const desks = officeDesks(members, managerDeskCount, modernOffice ? [] : agents, weeklyRoles, weeklyRanking, tableSeats);
-  const agentPlaces = agentWorkplaces(agentJobsView, agentTravelMs, agentIdleMs);
+  const team = [...deskAgents, ...agents.map(({id, name}) => ({ role:'draft', position:id, name }))];
+  const { jobPlaces:agentPlaces, deskPlaces } = agentWorkplaces(agentJobsView, agentTravelMs, agentIdleMs, team);
   const weeklyReviewer = weeklyRoles.some(role => role.memberId === user?.id);
   const visits = helpVisits(desks, helpRequests);
   const positions = visitorPositions(desks, visits);
@@ -291,6 +292,18 @@ export function mountOffice(container, members, studio, {
       inspect(pinned, true);
     });
   }
+  const roleLabels = { manager:t.rosterManager, developer:t.rosterDeveloper, tester:t.rosterTester };
+  for (const [index, place] of deskPlaces.entries()) {
+    const { agent } = place;
+    const label = document.createElement('span');
+    label.className = 'avatar-name agent-desk-name';
+    label.textContent = agent.name || roleLabels[agent.role] + ' ' + (index + 1);
+    label.title = label.textContent;
+    label.hidden = true;
+    stage.append(label);
+    place.label = label;
+    place.agentFrame = { kind:'station', x:place.x, z:place.z };
+  }
   for (const place of agentPlaces.values()) {
     const { job } = place;
     const label = document.createElement('button');
@@ -381,7 +394,7 @@ export function mountOffice(container, members, studio, {
       button.style.height = Math.max(25, 1.13 * frame.scale) + 'px';
     }
     const nextLabels = agentFrames.filter(place => place.agentFrame.kind === 'station')
-      .map(place => place.job.id).join(',');
+      .map(place => place.job?.id ?? place.agent.role + ':' + place.agent.position).join(',');
     for (const { label, agentFrame, scale } of agentFrames) {
       if (!label) continue;
       const station = agentFrame.kind === 'station';
@@ -428,6 +441,7 @@ export function mountOffice(container, members, studio, {
   }
   function animateAgents(now) {
     agentFrames = [];
+    const onDuty = new Set();
     let agentMotion = false;
     const pace = { travelMs:reducedMotion ? 1 : agentTravelMs, idleMs:agentIdleMs };
     const managerPoint = rosterSeat;
@@ -470,6 +484,7 @@ export function mountOffice(container, members, studio, {
         && (!['delivering', 'idle', 'resting', 'exiting'].includes(phase) || recipient));
       label.hidden = !visible;
       if (!visible) continue;
+      if (place.home) onDuty.add(place.home);
       const { progress } = presentation;
       showManager ||= phase === 'entering' && progress <= .5 && job.caller?.kind === 'roster'
         || phase === 'delivering' && job.recipient?.kind === 'roster';
@@ -495,13 +510,17 @@ export function mountOffice(container, members, studio, {
         || phase === 'entering' && progress < 1 || phase === 'delivering'
         || phase === 'exiting' || phase === 'resting' || phase === 'idle' && agentIdleMs != null);
     }
+    for (const place of deskPlaces) {
+      place.label.hidden = onDuty.has(place) || (showManager && place.agent.role === 'manager');
+      if (!place.label.hidden) agentFrames.push(place);
+    }
     if (showManager) agentFrames.push({ agentFrame:{ kind:'robot', ...managerPoint, files:0 } });
     return agentMotion;
   }
   const observer = new ResizeObserver(resize);
   observer.observe(stage);
   resize();
-  if (agentPlaces.size || !reducedMotion && (fileTrips.size || performance.now() - arrivingAt < 3600)) {
+  if (deskPlaces.length || agentPlaces.size || !reducedMotion && (fileTrips.size || performance.now() - arrivingAt < 3600)) {
     if (reducedMotion) {
       const update = () => {
         animateAgents(Date.now() + 2);

@@ -24,10 +24,13 @@
 .office-miniature > [data-table-seat] {
   transform: translate(-50%,-100%);
 }
-.office-miniature .agent-job-name {
+.office-miniature .agent-job-name,
+.office-miniature .agent-desk-name {
   position: absolute; bottom: auto; transform: translate(-50%,-100%);
-  border: 0; pointer-events: auto; cursor: pointer; font-size:clamp(11px,1.16cqw,12px);
+  border: 0; font-size:clamp(11px,1.16cqw,12px);
 }
+.office-miniature .agent-job-name { pointer-events: auto; cursor: pointer; }
+.office-miniature .agent-desk-name,
 .office-miniature .agent-job-name[data-agent-phase="working"] {
   max-width: clamp(38px, 5.7cqw, 7rem);
 }

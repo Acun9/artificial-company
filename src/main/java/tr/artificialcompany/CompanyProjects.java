@@ -1,6 +1,8 @@
 package tr.artificialcompany;
 
 import jakarta.servlet.http.HttpSession;
+import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,6 +31,15 @@ class CompanyProjects {
     record TextReader(long id, String name, boolean allowed) {}
     record TextAccess(Boolean allowed) {}
     record Roster(List<AgentRole> roles, List<Named> seatMembers, List<TextReader> textReaders) {}
+    private record ModelRole(String role, String model) {}
+
+    private List<AgentRole> companyRoles(long companyId) {
+        return db.query("""
+                SELECT role, model, agent_name, position FROM ac_company_agent_role
+                WHERE company_id = ? AND active ORDER BY sort_order, position, role
+                """, (row, index) -> new AgentRole(row.getString("role"), row.getString("model"),
+                row.getString("agent_name"), row.getInt("position")), companyId);
+    }
 
     @GetMapping
     List<Named> list(HttpSession session) {
@@ -55,11 +66,7 @@ class CompanyProjects {
     Roster roster(@PathVariable long projectId, HttpSession session) {
         var scope = ownerScope(session);
         requireProject(scope, projectId, false);
-        return new Roster(db.query("""
-                SELECT role, model, agent_name, position FROM ac_project_agent_role
-                WHERE company_id = ? AND project_id = ? ORDER BY role, position
-                """, (row, index) -> new AgentRole(row.getString("role"), row.getString("model"), row.getString("agent_name"), row.getInt("position")),
-                scope.company().id(), projectId), db.query(
+        return new Roster(companyRoles(scope.company().id()), db.query(
                 "SELECT id, name FROM ac_member WHERE company_id = ? ORDER BY name, id",
                 (row, index) -> new Named(row.getLong("id"), row.getString("name")), scope.company().id()), db.query("""
                 SELECT m.id, m.name, r.member_id IS NOT NULL FROM ac_member m
@@ -99,19 +106,35 @@ class CompanyProjects {
         var scope = ownerScope(session);
         requireProject(scope, projectId, true);
         if (input.roles() == null || input.roles().stream().anyMatch(item -> item == null || item.role() == null
-                || !List.of("manager", "developer", "tester").contains(item.role()))
-                || input.roles().stream().filter(item -> item.role().equals("manager")).count() > 1
-                || input.roles().stream().filter(item -> item.role().equals("tester")).count() > 1) {
+                || !List.of("manager", "developer", "tester").contains(item.role()))) {
             throw ApiFailure.invalid("roster.roles");
         }
-        var roles = input.roles().stream().map(item -> new AgentRole(item.role(),
-                LocalCodexJobRunner.validatedModel(item.model()), null, null)).toList();
-        db.update("DELETE FROM ac_project_agent_role WHERE company_id = ? AND project_id = ? AND agent_name IS NULL", scope.company().id(), projectId);
-        for (int position = 0; position < roles.size(); position++) {
-            var role = roles.get(position);
-            db.update("INSERT INTO ac_project_agent_role (company_id, project_id, role, position, model) VALUES (?, ?, ?, ?, ?)",
-                    scope.company().id(), projectId, role.role(), position, role.model());
+        var roles = input.roles().stream().map(item -> new ModelRole(item.role(),
+                LocalCodexJobRunner.validatedModel(item.model()))).toList();
+        access.lockCompany(scope);
+        long companyId = scope.company().id();
+        // Preserve the slot used by jobs and seats when a model moves in the form.
+        var existing = new HashMap<ModelRole, ArrayDeque<Integer>>();
+        for (var agent : companyRoles(companyId)) {
+            if (agent.name() == null) existing.computeIfAbsent(new ModelRole(agent.role(), agent.model()),
+                    key -> new ArrayDeque<>()).add(agent.position());
         }
+        int next = db.queryForObject("SELECT COALESCE(MAX(position), -1) + 1 FROM ac_company_agent_role WHERE company_id = ?",
+                Integer.class, companyId);
+        for (int order = 0; order < roles.size(); order++) {
+            var role = roles.get(order);
+            var slots = existing.get(role);
+            if (slots == null || slots.isEmpty()) {
+                db.update("INSERT INTO ac_company_agent_role (company_id, role, position, model, sort_order) VALUES (?, ?, ?, ?, ?)",
+                        companyId, role.role(), next++, role.model(), order);
+            } else {
+                db.update("UPDATE ac_company_agent_role SET sort_order = ? WHERE company_id = ? AND role = ? AND position = ?",
+                        order, companyId, role.role(), slots.remove());
+            }
+        }
+        existing.forEach((role, slots) -> slots.forEach(slot -> db.update(
+                "UPDATE ac_company_agent_role SET active = false WHERE company_id = ? AND role = ? AND position = ?",
+                companyId, role.role(), slot)));
         return roster(projectId, session);
     }
 

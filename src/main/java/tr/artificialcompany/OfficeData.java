@@ -72,5 +72,5 @@ final class OfficeData {
                  List<WeeklyRole> weeklyRoles, WeeklyCandidacy weeklyCandidacy, List<Long> weeklyRanking,
                  WeeklyAppearance weeklyAppearance, List<FilePickup> filePickups, List<WorkFiles> workFiles,
                  Named agentProject, List<Named> textProjects, List<ProjectAgentJobs.Job> agentJobs,
-                 List<ProjectAgentJobs.TableSeat> tableSeats) {}
+                 List<ProjectAgentJobs.DeskAgent> deskAgents, List<ProjectAgentJobs.TableSeat> tableSeats) {}
 }

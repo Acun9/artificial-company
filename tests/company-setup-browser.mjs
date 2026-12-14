@@ -54,7 +54,7 @@ test('optional GitHub setup is available from the empty office and can be retrie
   await dialog.getByText('sample-team', { exact: true }).waitFor();
 });
 
-test('without GitHub an owner saves a profile, checks Codex and configures a project roster', async t => {
+test('without GitHub an owner saves a profile, checks Codex and configures a company roster', async t => {
   const server = await preview({ root: 'web', preview: { host: '127.0.0.1', port: 0 } });
   t.after(() => server.close());
   const browser = await chromium.launch(process.env.CHROME_PATH
@@ -111,7 +111,7 @@ test('without GitHub an owner saves a profile, checks Codex and configures a pro
     user, company:{id:1,name:'Studio'}, project:projects[0], agentProject:projects[1],
     members:[user], tasks:[], helpRequests:[], agents:[], agentJobs:[], weeklyRoles:[], weeklyAppearance:{preset:'classic'}
   }}));
-  const rosters = new Map();
+  let roles = [];
   await page.route('**/api/company/projects', route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: projects });
     const project = { id: 2, name: route.request().postDataJSON().name };
@@ -123,18 +123,18 @@ test('without GitHub an owner saves a profile, checks Codex and configures a pro
     const id = Number(new URL(route.request().url()).pathname.split('/').at(-2));
     if (route.request().method() === 'POST') {
       if (id === 2) await secondSave.promise;
-      rosters.set(id, route.request().postDataJSON().roles);
+      roles = route.request().postDataJSON().roles;
     }
-    return route.fulfill({ json: { roles: rosters.get(id) ?? [] } });
+    return route.fulfill({ json: { roles } });
   });
   await modal.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Shared worktable', exact: true }).click();
-  assert.match(await page.locator('.empty-state').innerText(), /Project roster/);
-  await page.getByRole('button', { name: 'Project roster', exact: true }).click();
+  assert.match(await page.locator('.empty-state').innerText(), /Company roster/);
+  await page.getByRole('button', { name: 'Company roster', exact: true }).click();
   await modal.getByLabel('Manager', { exact: true }).fill('codex-lead');
   await modal.getByLabel('Developers (one model per line)', { exact: true }).fill('codex-dev-a\ncodex-dev-b');
   await modal.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByText('Project roster saved.', { exact: true }).waitFor();
+  await page.getByText('Company roster saved.', { exact: true }).waitFor();
   await modal.getByLabel('New project name', { exact: true }).fill('Second office');
   await modal.getByRole('button', { name: 'Create project', exact: true }).click();
   await modal.getByRole('option', { name: 'Second office' }).waitFor({ state: 'attached' });
@@ -147,11 +147,11 @@ test('without GitHub an owner saves a profile, checks Codex and configures a pro
     secondSave.resolve();
   }
   await modal.getByLabel('Project', { exact: true }).selectOption({ label: 'Office' });
-  await page.waitForFunction(() => document.querySelector('input[name="manager"]')?.value === 'codex-lead');
-  assert.equal(await modal.getByLabel('Tester', { exact: true }).inputValue(), '');
-  assert.deepEqual(rosters.get(2), [{ role: 'tester', model: 'codex-test' }]);
+  assert.equal(await modal.getByLabel('Manager', { exact: true }).inputValue(), 'codex-lead');
+  assert.equal(await modal.getByLabel('Tester', { exact: true }).inputValue(), 'codex-test');
+  assert.equal(await modal.getByLabel('Developers (one model per line)').inputValue(), 'codex-dev-a\ncodex-dev-b');
   await modal.getByLabel('Project', { exact:true }).selectOption({label:'Second office'});
-  await page.waitForFunction(() => document.querySelector('input[name="tester"]')?.value === 'codex-test');
+  await modal.locator('select[name="rosterProject"]:enabled').waitFor();
   await modal.getByLabel('Manager', {exact:true}).fill('lead-beta');
   await modal.getByRole('button', {name:'Save',exact:true}).click();
   await modal.getByRole('button', {name:'Close',exact:true}).click();

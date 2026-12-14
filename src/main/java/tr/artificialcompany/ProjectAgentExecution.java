@@ -261,7 +261,7 @@ final class ProjectAgentExecution {
 
     private static String prompt(Work work, String file, String allowed, boolean initialAssignment) {
         return """
-                Work on the text brief as a member of this project roster. This is text-only work. Do not use tools.
+                Work on the current project's text brief as a member of the company roster. This is text-only work. Do not use tools.
                 Return one JSON object without markdown. Supported object forms:
                 {"action":"deliver","answer":"finished work"}
                 {"action":"delegate","target":"role:position","instructions":"scoped child brief"}
@@ -276,7 +276,7 @@ final class ProjectAgentExecution {
                 %s
                 """.formatted("manager".equals(work.job().rosterRole())
                         ? """
-                          To create a developer: {"action":"create_agent","name":"name","model":"Codex model"}.
+                          To create a developer for the company, available in every project: {"action":"create_agent","name":"name","model":"Codex model"}.
                           To seat a worker at the shared company table, use action seat_worker and exactly one selector:
                           memberId for an existing company member, name for a new human worker, or target for a roster agent.
                           Use only an explicitly supplied member ID. Never guess an ID.

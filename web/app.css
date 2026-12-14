@@ -114,6 +114,7 @@ a:hover { color: #352342; }
 }
 .field input::placeholder, .field textarea::placeholder { color: #817a83; opacity: 1; }
 .field textarea { display: block; resize: vertical; min-height: 5.5rem; }
+.field textarea[rows="1"] { min-height: 2.85rem; }
 .field :is(input, select, textarea):focus { border-color: var(--accent); outline: 3px solid #d7c8e4; outline-offset: 0; }
 .form-message { padding: .65rem .8rem; border-radius: .5rem; background: #f9e9e5; color: #8b3831; font-size: .86rem; }
 .btn {

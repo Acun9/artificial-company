@@ -64,7 +64,7 @@ export function paintOffice(ctx, frame, studio, desks, avatar, preset, waitingFi
       if (desk.kind === 'station') {
         const y = sharedAgentDesk.height+.004;
         studio.station(ctx,project(desk.x,y,desk.z),desk.yaw,desk.scale);
-        if (desk.job.status==='running' && animationTime) {
+        if (desk.job?.status==='running' && animationTime) {
           const [x,z] = project(desk.x, y+.781*desk.scale, desk.z);
           ctx.fillStyle = Math.floor(animationTime/400)%2 ? '#9bffe5' : '#4d9f8f';
           ctx.beginPath();

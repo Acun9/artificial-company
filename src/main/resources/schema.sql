@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS ac_project (
     UNIQUE (id, company_id)
 );
 
+-- Kept as the import source for offices created before company rosters.
 CREATE TABLE IF NOT EXISTS ac_project_agent_role (
     project_id bigint NOT NULL,
     company_id bigint NOT NULL,
@@ -25,6 +26,17 @@ CREATE TABLE IF NOT EXISTS ac_project_agent_role (
 );
 
 ALTER TABLE ac_project_agent_role ADD COLUMN IF NOT EXISTS agent_name varchar(100);
+
+CREATE TABLE IF NOT EXISTS ac_company_agent_role (
+    company_id bigint NOT NULL REFERENCES ac_company(id),
+    role varchar(16) NOT NULL CHECK (role IN ('manager', 'developer', 'tester')),
+    position integer NOT NULL CHECK (position >= 0),
+    sort_order integer NOT NULL DEFAULT 0,
+    model varchar(100) NOT NULL,
+    agent_name varchar(100),
+    active boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (company_id, role, position)
+);
 
 CREATE TABLE IF NOT EXISTS ac_member (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -127,6 +139,40 @@ CREATE UNIQUE INDEX IF NOT EXISTS ac_seat_request ON ac_company_table_seat(compa
 -- Older follow-ups can contain repository data even when repository_review is false.
 -- Only explicitly classified text jobs and their descendants are shareable.
 ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS text_job boolean NOT NULL DEFAULT false;
+
+-- Import each company once. Inactive slots keep their identity for old jobs
+-- and prevent the next startup from restoring a roster the owner cleared.
+-- Match repeated models by occurrence within a project, so two developers
+-- using one model in the same office still have two places.
+WITH legacy AS (
+    SELECT r.*, lower(agent_name) AS normalized_name,
+           row_number() OVER (PARTITION BY project_id, role, model, lower(agent_name) ORDER BY position) AS occurrence
+    FROM ac_project_agent_role r
+    WHERE NOT EXISTS (SELECT 1 FROM ac_company_agent_role c WHERE c.company_id = r.company_id)
+), grouped AS (
+    SELECT legacy.*, min(project_id) OVER (
+        PARTITION BY company_id, role, model, normalized_name, occurrence
+    ) AS first_project
+    FROM legacy
+), mapped AS (
+    SELECT grouped.*, (dense_rank() OVER (
+        PARTITION BY company_id ORDER BY first_project, role, model, normalized_name, occurrence
+    ) - 1)::integer AS slot
+    FROM grouped
+), imported AS (
+    INSERT INTO ac_company_agent_role(company_id, role, position, sort_order, model, agent_name)
+    SELECT company_id, role, slot, slot, model, agent_name FROM mapped WHERE project_id = first_project
+), seats AS (
+    UPDATE ac_company_table_seat s SET agent_position = m.slot, agent_project_id = NULL
+    FROM mapped m WHERE s.company_id = m.company_id AND s.agent_project_id = m.project_id
+        AND s.agent_role = m.role AND s.agent_position = m.position
+)
+UPDATE ac_project_agent_job j SET roster_position = m.slot,
+    manager_position = COALESCE((SELECT manager.slot FROM mapped manager
+        WHERE manager.project_id = j.project_id AND manager.role = 'manager'
+        AND manager.position = j.manager_position), j.manager_position)
+FROM mapped m WHERE j.company_id = m.company_id AND j.project_id = m.project_id
+    AND j.roster_role = m.role AND j.roster_position = m.position AND j.model = m.model;
 ALTER TABLE ac_project_agent_job ADD COLUMN IF NOT EXISTS usage_tracked boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS ac_model_call (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

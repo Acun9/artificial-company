@@ -32,7 +32,7 @@ test('a real agent job enters, works as a station, delivers, then idles near the
   assert.deepEqual(agentJobFrame('exiting', 1, { door, caller, station, recipient }, 1), { kind:'robot', ...door, files:0 });
 });
 
-test('only real working or delegated job events create stations', () => {
+test('only real working or delegated job events show work in progress', () => {
   const jobs = [
     { id:'parent', status:'waiting' },
     { id:'child', status:'running', caller:{ kind:'agent', id:'parent' } },
@@ -108,7 +108,7 @@ test('chairs are outside the two desk rows and face inward toward the equipment'
 
 test('the first four working agents face their partner across the square table', () => {
   const jobs = Array.from({ length:4 }, (_, id) => ({ id, enteredAt:10, status:'running' }));
-  const places = [...agentWorkplaces(jobs, 3600, 300000).values()];
+  const places = [...agentWorkplaces(jobs, 3600, 300000).jobPlaces.values()];
   assert.equal(sharedAgentDesk.width, sharedAgentDesk.depth);
   for (const [left, right] of [places.slice(0, 2), places.slice(2)]) {
     assert.equal(left.z, right.z);
@@ -119,6 +119,23 @@ test('the first four working agents face their partner across the square table',
   }
   assert.ok(places[2].z - places[0].z > .65);
   assert.ok(places[2].z < agentDoor.z - .8, 'no station in the doorway');
+});
+
+test('jobs use the company agent’s own place without displacing another agent using the same model', () => {
+  const team = ['Lead','Dev','Dev','Atlas'].map((name, position) =>
+    ({ role:position ? 'developer' : 'manager', position, name }));
+  const jobs = [{id:41, rosterRole:'developer', rosterPosition:2, status:'running', enteredAt:1}];
+  const { deskPlaces, jobPlaces } = agentWorkplaces(jobs, 3600, 300000, team);
+  const point = place => [place.x,place.z];
+  assert.deepEqual(deskPlaces.map(point), agentWorkplaces([], 3600, 300000, team).deskPlaces.map(point));
+  assert.deepEqual(point(jobPlaces.get(41)), point(deskPlaces[2]));
+  assert.notDeepEqual(point(deskPlaces[1]), point(deskPlaces[2]));
+  assert.equal(jobPlaces.size, 1);
+  const history = [{id:42, rosterRole:'developer', rosterPosition:19, status:'delivered',
+    enteredAt:10, routedAt:500, recipient:{kind:'human', id:1}}];
+  const otherProject = agentWorkplaces(history, 3600, 300000, team, 500000);
+  assert.deepEqual(otherProject.deskPlaces.map(point), deskPlaces.map(point),
+    'past work for a former member cannot rearrange the company desk');
 });
 
 test('shared table assignments leave separate chairs for overflow staff and weekly roles', () => {
@@ -266,7 +283,7 @@ test('a new weekly ranking moves blue desks while the company owner stays in pla
 test('stations reuse vacant ground after old jobs and stay clear of the middle lane', () => {
   const jobs = Array.from({length:50}, (_, id) => ({id, enteredAt:id * 400000, routedAt:id * 400000 + 1000, status:'delivered'}));
   for (let i = 0; i < 24; i++) jobs.push({ id:50+i, enteredAt:2e7, status:'running' });
-  const places = agentWorkplaces(jobs, 3600, 300000);
+  const places = agentWorkplaces(jobs, 3600, 300000).jobPlaces;
   assert.deepEqual([places.get(0).x, places.get(0).z], [places.get(50).x, places.get(50).z]);
   const working = [...places.values()].slice(50);
   assert.equal(new Set(working.map(place => [place.x,place.z].join(','))).size, working.length);
@@ -291,7 +308,7 @@ test('a resting robot reaches both facilities and leaves the lounge through the 
 test('another call ends the idle appearance of the same roster member only', () => {
   const job = {id:1, enteredAt:0, routedAt:1000, rosterRole:'developer', rosterPosition:2, status:'delivered'};
   const jobs = [job, {...job, id:2, rosterPosition:3, enteredAt:2000}, {...job, id:3, enteredAt:6000}];
-  const places = agentWorkplaces(jobs,100,300000);
+  const places = agentWorkplaces(jobs,100,300000).jobPlaces;
   assert.equal(places.get(1).recalledAt,6000);
   assert.equal(places.get(2).recalledAt,undefined);
 });

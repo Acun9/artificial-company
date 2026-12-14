@@ -34,8 +34,21 @@ class ProjectAgentJobs {
         }
     }
     record RosterRole(String role, int position) {}
+    record DeskAgent(String role, int position, String name) {}
     record TableSeat(int seat, String kind, String name, Long memberId) {}
     record SeatRequest(UUID clientKey, Long memberId, String name, RosterRole agent) {}
+
+    List<DeskAgent> deskAgents(Scope scope) {
+        return db.query("""
+                SELECT role, position, COALESCE(agent_name, CASE WHEN ? THEN model END)
+                FROM ac_company_agent_role r
+                WHERE r.company_id = ? AND active AND NOT EXISTS (
+                    SELECT 1 FROM ac_company_table_seat s WHERE s.company_id = r.company_id
+                    AND s.agent_role = r.role AND s.agent_position = r.position AND s.agent_project_id IS NULL
+                ) ORDER BY position, role
+                """, (row, index) -> new DeskAgent(row.getString(1), row.getInt(2), row.getString(3)),
+                scope.isOwner(), scope.company().id());
+    }
 
     List<TableSeat> tableSeats(long companyId) {
         return db.query("""
@@ -92,10 +105,16 @@ class ProjectAgentJobs {
     @Transactional
     public String seatWorker(Project project, long managerJobId, Long memberId, String name, RosterRole agent) {
         lock(project);
-        requireCurrentManager(project, managerJobId);
         db.queryForObject("SELECT id FROM ac_company WHERE id = ? FOR UPDATE", Long.class, project.companyId());
+        requireCurrentManager(project, managerJobId);
         if (agent != null) {
             String model = rosterModel(project, agent);
+            if (db.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM ac_company_table_seat WHERE company_id = ?
+                        AND agent_role = ? AND agent_position = ? AND agent_project_id IS NULL)
+                    """, Boolean.class, project.companyId(), agent.role(), agent.position())) {
+                throw new ApiFailure(HttpStatus.CONFLICT, "table.alreadySeated");
+            }
             name = agentNames(project, agent).stream().findFirst().orElse(model);
         } else if (memberId != null) {
             name = db.queryForList("SELECT name FROM ac_member WHERE company_id = ? AND id = ?",
@@ -104,13 +123,13 @@ class ProjectAgentJobs {
             name = OfficeFields.text(name, "name", 100, true);
         }
         int inserted = db.update("""
-                INSERT INTO ac_company_table_seat(company_id, seat, kind, name, member_id, agent_role, agent_position, agent_project_id, job_id)
-                SELECT ?, n, ?, ?, ?, ?, ?, ?, ? FROM generate_series(1, 8) n
+                INSERT INTO ac_company_table_seat(company_id, seat, kind, name, member_id, agent_role, agent_position, job_id)
+                SELECT ?, n, ?, ?, ?, ?, ?, ? FROM generate_series(1, 8) n
                 WHERE NOT EXISTS (SELECT 1 FROM ac_company_table_seat WHERE company_id = ? AND seat = n)
                 ORDER BY n LIMIT 1 ON CONFLICT DO NOTHING
                 """, project.companyId(), agent == null ? "human" : "agent", name, memberId,
                 agent == null ? null : agent.role(), agent == null ? null : agent.position(),
-                agent == null ? null : project.projectId(), managerJobId, project.companyId());
+                managerJobId, project.companyId());
         if (inserted != 1) throw new ApiFailure(HttpStatus.CONFLICT,
                 tableSeats(project.companyId()).size() == 8 ? "table.full" : "table.alreadySeated");
         return name;
@@ -305,17 +324,17 @@ class ProjectAgentJobs {
 
     List<String> agentNames(Project project, RosterRole slot) {
         return db.queryForList("""
-                SELECT agent_name FROM ac_project_agent_role
-                WHERE company_id = ? AND project_id = ? AND role = ? AND position = ? AND agent_name IS NOT NULL
-                """, String.class, project.companyId(), project.projectId(), slot.role(), slot.position());
+                SELECT agent_name FROM ac_company_agent_role
+                WHERE company_id = ? AND active AND role = ? AND position = ? AND agent_name IS NOT NULL
+                """, String.class, project.companyId(), slot.role(), slot.position());
     }
 
     List<RosterRole> roster(Project project) {
         return db.query("""
-                SELECT role, position FROM ac_project_agent_role
-                WHERE company_id = ? AND project_id = ? ORDER BY role, position
+                SELECT role, position FROM ac_company_agent_role
+                WHERE company_id = ? AND active ORDER BY sort_order, position, role
                 """, (rs, index) -> new RosterRole(rs.getString("role"), rs.getInt("position")),
-                project.companyId(), project.projectId());
+                project.companyId());
     }
 
     @Transactional
@@ -331,14 +350,15 @@ class ProjectAgentJobs {
         name = OfficeFields.text(name, "name", 100, true);
         model = LocalCodexJobRunner.validatedModel(model);
         lock(project);
+        db.queryForObject("SELECT id FROM ac_company WHERE id = ? FOR UPDATE", Long.class, project.companyId());
         requireCurrentManager(project, managerJobId);
         int created = db.update("""
-                INSERT INTO ac_project_agent_role (company_id, project_id, role, position, model, agent_name)
-                SELECT ?, ?, 'developer', GREATEST(COALESCE(MAX(position), 0) + 1, 1000000), ?, ?
-                FROM ac_project_agent_role WHERE company_id = ? AND project_id = ?
+                INSERT INTO ac_company_agent_role (company_id, role, position, model, agent_name, sort_order)
+                SELECT ?, 'developer', COALESCE(MAX(position), -1) + 1, ?, ?, COALESCE(MAX(sort_order), -1) + 1
+                FROM ac_company_agent_role WHERE company_id = ?
                 HAVING COUNT(*) FILTER (WHERE agent_name IS NOT NULL) < 50
                    AND COUNT(*) FILTER (WHERE LOWER(agent_name) = LOWER(?)) = 0
-                """, project.companyId(), project.projectId(), model, name, project.companyId(), project.projectId(), name);
+                """, project.companyId(), model, name, project.companyId(), name);
         if (created != 1) throw ApiFailure.invalid("roster.roles");
     }
 
@@ -490,9 +510,9 @@ class ProjectAgentJobs {
     private String rosterModel(Project project, RosterRole target) {
         if (target == null) throw missing();
         return db.queryForList("""
-                SELECT model FROM ac_project_agent_role
-                WHERE company_id = ? AND project_id = ? AND role = ? AND position = ?
-                """, String.class, project.companyId(), project.projectId(), target.role(), target.position())
+                SELECT model FROM ac_company_agent_role
+                WHERE company_id = ? AND active AND role = ? AND position = ?
+                """, String.class, project.companyId(), target.role(), target.position())
                 .stream().findFirst().orElseThrow(ProjectAgentJobs::missing);
     }
 

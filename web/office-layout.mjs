@@ -64,40 +64,49 @@ export function chairPosition(desk) {
   return desk.shared ? { x, z, yaw } : { ...deskPoint(desk, 0, workstation.chair), yaw };
 }
 
-// Reuse slots once the previous job has left. Old project history cannot push new
-// stations out of the workspace. Fill facing pairs before starting the next row.
-export function agentWorkplaces(jobs, travelMs, idleMs) {
+// Company agents keep their places across projects. Jobs without a current
+// agent (including older offices) share reusable slots after the team.
+export function agentWorkplaces(jobs, travelMs, idleMs, deskAgents = [], now = Date.now()) {
+  const team = new Map(deskAgents.map(({role, position}, index) => [role + ':' + position, index]));
   const freeAt = [];
   const slots = jobs.map(job => {
+    const home = team.get(job.rosterRole + ':' + job.rosterPosition);
+    if (home != null) return home;
     const start = job.enteredAt;
+    const routed = ['delivered', 'handed_off'].includes(job.status) && job.routedAt != null;
+    const end = routed && idleMs != null ? Math.max(start + travelMs, job.routedAt) + 2 * travelMs + idleMs : Infinity;
+    if (job.status === 'failed' || end <= now) return null;
     let slot = freeAt.findIndex(end => end <= start);
     if (slot < 0) slot = freeAt.length;
-    const finished = job.status === 'failed' || ['delivered', 'handed_off'].includes(job.status);
-    freeAt[slot] = finished && job.routedAt != null
-      ? Math.max(start + travelMs, job.routedAt) + 2 * travelMs + idleMs : Infinity;
-    return slot;
+    freeAt[slot] = end;
+    return deskAgents.length + slot;
   });
-  const columns = Math.max(2, 2 * Math.ceil(Math.sqrt(freeAt.length) / 2));
-  const rows = Math.max(2, Math.ceil(freeAt.length / columns));
+  const count = deskAgents.length + freeAt.length;
+  const columns = Math.max(2, 2 * Math.ceil(Math.sqrt(count) / 2));
+  const rows = Math.max(2, Math.ceil(count / columns));
   const scale = 2 / Math.max(columns, rows);
-  const places = new Map(jobs.map((job, index) => {
-    const slot = slots[index];
+  function station(slot) {
     const column = slot % columns, row = Math.floor(slot / columns);
     const x = sharedAgentDesk.x + (column / (columns-1) - .5) * (sharedAgentDesk.width - .902 * scale);
     const z = sharedAgentDesk.z + (row / (rows-1) - .5) * (sharedAgentDesk.depth - .824 * scale);
     const yaw = slot % 2 ? -Math.PI/2 : Math.PI/2;
-    return [job.id, { kind:'station', job, x, z, yaw, scale }];
-  }));
+    return { kind:'station', x, z, yaw, scale };
+  }
+  const deskPlaces = deskAgents.map((agent, index) => ({ ...station(index), agent }));
+  const jobPlaces = new Map();
   const lastJob = new Map();
-  for (const place of places.values()) {
-    const { job } = place;
+  for (const [index, job] of jobs.entries()) {
+    const slot = slots[index];
+    // A past job can still anchor a handoff without reserving a place.
+    const place = { ...station(slot ?? 0), job, home:deskPlaces[slot] };
+    jobPlaces.set(job.id, place);
     if (job.rosterPosition == null) continue;
     const key = job.rosterRole + ':' + job.rosterPosition;
     const previous = lastJob.get(key);
     if (previous) previous.recalledAt = job.enteredAt;
     lastJob.set(key, place);
   }
-  return places;
+  return { jobPlaces, deskPlaces };
 }
 
 export function agentJobPresentation(job, now, { travelMs, deliveryMs = travelMs, idleMs }) {

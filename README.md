@@ -16,7 +16,7 @@ The demo shows the actual interface with sample accounts and simulated agent res
 | --- | --- |
 | Assign work to a teammate, ask for changes and approve a revision | [Team and My tasks](#try-it-with-two-accounts) |
 | Follow an agent handoff and inspect model calls, elapsed time and reported tokens | [Project agent jobs](#get-your-first-agent-delivery) |
-| Share text jobs with selected employees | [Project roster and My tasks](#share-text-jobs) |
+| Share text jobs with selected employees | [Company roster and My tasks](#share-text-jobs) |
 | Check a finding against a current file or line range | [Read-only GitHub reviews](#github-repository-reviews) |
 | Recover your office in a separate local instance | [Backup and restore](#back-up-and-restore-the-local-office) |
 
@@ -41,15 +41,15 @@ To build the JAR from a fresh copy, run `npm.cmd ci`, then `npm.cmd run build`, 
 ## Get your first agent delivery
 
 1. Create a company with your email address, save your profile and sign in to the Codex CLI on the computer running the office. GitHub is optional.
-2. Select the shared worktable and open **Project roster**. Choose a project. Enter model identifiers available in your CLI account for the manager and at least one developer or tester. Save the roster.
+2. Select the shared worktable and open **Company roster**. Enter model identifiers available in your CLI account for the manager and at least one developer or tester. Save the roster and choose a project.
 3. Open **Project agent jobs**. Check the project name and manager, then send a brief such as “Draft a three-step onboarding checklist and ask the tester to check it for missing steps.” Ordinary briefs produce text in isolated workspaces. They do not edit your project files.
 4. Open the result to see the delivery, model calls and elapsed model time across the job and its subtasks. Reported input tokens include the cached portion. A dash means a count is unavailable. **Cancel job** stops pending work and keeps completed deliveries. A normal brief allows up to eight calls. Each call has a two-minute timeout.
 
-Choose another project in **Project roster** to switch the agent jobs and their history in the current tab. Human tasks stay on the account’s original project. The eight seats at the shared table belong to the company. Selecting a worker in the seating form uses no model calls.
+All projects share one company team. Choose a project in **Company roster** to see its agent jobs and history in the current tab. Human tasks stay on the account’s original project. The eight seats at the shared table belong to the company. Selecting a worker in the seating form uses no model calls.
 
 ### Share text jobs
 
-In **Project roster**, select a project and find **Text job access**. Choose **Grant access** beside an employee. Each change takes effect immediately for that project. New projects start with no readers. Employees can follow activity and status in their home office without this permission.
+In **Company roster**, select a project and find **Text job access**. Choose **Grant access** beside an employee. Each change takes effect immediately for that project. New projects start with no readers. Employees can follow activity and status in their home office without this permission.
 
 The employee can open **My tasks → Shared text jobs**, select a project and open a job, even after the robot leaves. Access covers the instructions and deliveries of all text briefs created in that project from version 0.5.1 onward, including earlier briefs from this version, subtasks and handoffs. Keep sensitive content out of shared briefs. Human task assignments stay in the original project.
 
@@ -61,7 +61,7 @@ New company owners enter the office after saving their profile. To connect GitHu
 
 Set `AC_GITHUB_CLIENT_ID`, `AC_GITHUB_CLIENT_SECRET` and `AC_GITHUB_CALLBACK_URL` in the server environment, then start or restart **Start.cmd**. Keep the client secret on the server. The owner can connect a personal GitHub account or enter an organization name and authorize as an active administrator of that organization. The app saves the verified account ID and login.
 
-In **Company setup**, **Check Codex CLI** checks the local login under the operating-system account running the server. The `codex` executable must be available to that process. The owner can open **Project roster** at the shared worktable, choose or create a project, and save Codex model names for the manager, developers and tester. The developers field accepts one model name per line. Saving a roster records the configuration for that project.
+In **Company setup**, **Check Codex CLI** checks the local login under the operating-system account running the server. The `codex` executable must be available to that process. Open **Company roster** at the shared worktable to configure the team. Enter one model per line for each role. If you list several managers, the first one receives new briefs. Saving changes the team for all existing and future projects.
 
 ## Try it with two accounts
 
@@ -90,9 +90,11 @@ For a local appeal trial, set `AC_TRIAL_APPEAL_REVIEWER` to a separate employee 
 
 ## Agents
 
-Sign in to the local Codex CLI, then open the shared worktable as the company owner. In **Project roster**, configure a manager and the other Codex models for the project. Open **Project agent jobs**, enter a text brief, and select **Send to manager**. The configured manager chooses the first worker from that project’s roster. Workers can delegate to a child job or hand work to a successor from the same roster. Open the job from the same panel to follow progress and read its text deliverable or failure. The manager can also add a named Codex developer to the current project through a brief. The new developer appears in **Project roster** and can receive work from that project.
+Sign in to the local Codex CLI, then open the shared worktable as the company owner. In **Company roster**, configure the team and select the project for your brief. Open **Project agent jobs**, enter a text brief, and select **Send to manager**. The manager chooses the first worker from the company roster. Workers can delegate to a child job or hand work to a successor from the same roster. Open the job from the same panel to follow progress and read its text deliverable or failure. The manager can also add a named Codex developer through a brief. The new developer appears in **Company roster** and can receive work from any project in the company.
 
-Jobs appear in the office when they are called. A robot enters through the door in the middle of the left wall, collects a file at its caller’s desk and takes an open spot on the square agent table. After completion it carries the file to the recipient, which can be another agent. After one minute without work, the robot visits the upper-right lounge to recharge or refill water. After five idle minutes it leaves through the same door. When plugin metadata is available for a job, the owner sees it with the robot or station.
+Agents appear on the square desk as soon as they join the company. Agents assigned to the shared worktable appear at their reserved seats. When a job starts, a robot enters through the door in the middle of the left wall, collects a file at its caller’s desk and takes an open spot on the square agent table. After completion it carries the file to the recipient, which can be another agent. After one minute without work, the robot visits the upper-right lounge to recharge or refill water. After five idle minutes it leaves through the same door and its avatar reappears at the desk. When plugin metadata is available for a job, the owner sees it with the robot or station.
+
+When upgrading an existing office, the app combines matching role, model and name entries across projects. Multiple copies in a single project remain separate. If the old projects used different managers, check the order in **Company roster** before sending a brief. Job history, deliveries and text access remain specific to each project.
 
 In legacy prototype offices, select the sub-agent table in the left workspace to open **Agents**. Employees can request an agent there. The company owner and active weekly managers can grant or revoke creation permission and approve or reject pending requests from the same desk. Employees with creation permission can create their own agents directly. Requests from a parent agent always require their own approval. A pending or rejected request occupies no personal desk.
 

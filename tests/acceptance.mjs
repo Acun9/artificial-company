@@ -146,21 +146,23 @@ test('only the owner can create projects and the project list stays in the compa
   const first = { roles: [{ role: 'developer', model: 'codex-dev' }, { role: 'manager', model: 'codex-lead' }] };
   const second = { roles: [{ role: 'tester', model: 'codex-test' }] };
   await owner('POST', route(projects[0].id), first);
-  await owner('POST', route(projects[1].id), second);
+  assert.deepEqual((await owner('GET', route(projects[1].id))).roles.map(r => r.model), ['codex-dev','codex-lead']);
+  const saved = await owner('POST', route(projects[1].id), second);
+  assert.deepEqual(saved.roles.map(r => r.model), ['codex-test']);
   await outsider('GET', route(projects[0].id), undefined, 404);
   await employee('POST', route(projects[0].id), second, 403);
   await owner('POST', route(projects[0].id), { roles: [{ role: 'unknown', model: 'codex-test' }] }, 400);
   const seatMembers = (await owner('GET', '/state')).members.map(({id, name}) => ({id, name}));
   assert.deepEqual(seatMembers.map(m => m.name), ['Ada', 'Can']);
-  for (const [i, roster] of [first, second].entries()) {
+  for (const i of [0, 1]) {
     assert.deepEqual(await owner('GET', route(projects[i].id)), {
-      roles: roster.roles.map((role, position) => ({ ...role, position })), seatMembers,
+      roles: saved.roles, seatMembers,
       textReaders: [{ ...seatMembers[1], allowed:false }],
     });
   }
 });
 
-test('one owner uses both project managers with separate histories and shared seats', async () => {
+test('one owner uses the company team with separate project histories and shared seats', async () => {
   const owner = browserSession(), employee = browserSession(), outsider = browserSession();
   const company = { company:'Studio', project:'Alpha', name:'Ada', password };
   await owner('POST', '/register', { ...company, email:'multi_' + unique + '@example.org' });
@@ -172,22 +174,27 @@ test('one owner uses both project managers with separate histories and shared se
   const b = await owner('POST', '/company/projects', { name:'Beta' });
   const state = project => '/state?agentProjectId=' + project.id;
   const jobs = project => '/company/projects/' + project.id + '/jobs';
+  await owner('POST', '/company/projects/' + a.id + '/roster', {
+    roles:[{ role:'manager', model:'lead' }, { role:'developer', model:'dev' }],
+  });
+  assert.deepEqual((await outsider('GET', '/state')).deskAgents, []);
   const results = [];
   for (const project of [b, a]) {
-    await owner('POST', '/company/projects/' + project.id + '/roster', {
-      roles:[{ role:'manager', model:'lead-' + project.name }, { role:'developer', model:'dev' }],
-    });
     const selected = await owner('GET', state(project));
     assert.deepEqual(selected.agentProject, project);
     assert.deepEqual(selected.project, a);
     assert.deepEqual(selected.agentJobs, []);
+    assert.deepEqual(selected.deskAgents, [
+      { role:'manager', position:0, name:'lead' },
+      { role:'developer', position:1, name:'dev' },
+    ]);
     const path = jobs(project) + '/seats';
     const request = { clientKey:randomUUID(), name:'Deniz' };
     const [first, retry] = await Promise.all([owner('POST', path, request), owner('POST', path, request)]);
     assert.deepEqual(retry, first);
     await owner('POST', path, { ...request, name:'Another' }, 409);
     const result = await owner('GET', jobs(project) + '/' + first.id);
-    assert.equal(result.job.name, 'lead-' + project.name);
+    assert.equal(result.job.name, 'lead');
     assert.equal(result.job.status, 'delivered');
     assert.match(result.deliverable, /Deniz/);
     assert.equal(result.usage.calls, 0);
@@ -213,7 +220,11 @@ test('one owner uses both project managers with separate histories and shared se
   const homeJob = jobs(a) + '/' + results[1];
   await employee('GET', homeJob + '/detail', undefined, 403);
   await employee('GET', homeJob, undefined, 403);
-  const employeeJob = (await employee('GET', state(a))).agentJobs[0];
+  const home = await employee('GET', state(a));
+  assert.deepEqual(home.deskAgents, [
+    {role:'manager', position:0, name:null}, {role:'developer', position:1, name:null},
+  ]);
+  const employeeJob = home.agentJobs[0];
   assert.equal(employeeJob.status, 'delivered');
   assert.equal(employeeJob.canReadDetail, false);
   const memberId = (await employee('GET', '/state')).user.id;
@@ -229,6 +240,7 @@ test('one owner uses both project managers with separate histories and shared se
   assert.deepEqual(shared.agentProject, b);
   assert.deepEqual(shared.textProjects, [b]);
   assert.deepEqual(shared.agentJobs, []);
+  assert.deepEqual(shared.deskAgents, home.deskAgents);
   await employee('GET', jobs(b) + '/' + results[0], undefined, 403);
   await employee('GET', jobs(b) + '/' + results[0] + '/detail', undefined, 403);
   await employee('GET', '/company/projects/' + b.id + '/roster', undefined, 403);
@@ -246,12 +258,39 @@ test('one owner uses both project managers with separate histories and shared se
   assert.equal((await readers())[0].allowed, false);
   await employee('POST', jobs(a) + '/seats', { clientKey:randomUUID(), name:'Wrong' }, 403);
   await owner('POST', jobs(a) + '/seats', { clientKey:randomUUID(), name:'Bad', memberId:alpha.user.id }, 400);
-  for (let i = 0; i < 6; i++) {
+  const agent = {role:'developer', position:1};
+  await owner('POST', jobs(a) + '/seats', {clientKey:randomUUID(), agent});
+  await owner('POST', jobs(b) + '/seats', {clientKey:randomUUID(), agent}, 409);
+  assert.deepEqual((await owner('GET', state(b))).deskAgents, [{ role:'manager', position:0, name:'lead' }]);
+  for (let i = 0; i < 5; i++) {
     await owner('POST', jobs(a) + '/seats', { clientKey:randomUUID(), name:'Extra ' + i });
   }
   const full = await owner('POST', jobs(b) + '/seats', { clientKey:randomUUID(), name:'Ninth' }, 409);
   assert.equal(full.code, 'table.full');
   assert.equal((await owner('GET', state(b))).agentJobs.length, 1);
+});
+
+test('reordering company managers changes who receives briefs and preserves occupied agent seats', async () => {
+  const owner = browserSession();
+  await owner('POST', '/register', {company:'Roster', project:'Alpha', name:'Ada', password, username:randomUUID()});
+  const alpha = (await owner('GET', '/state')).project;
+  const beta = await owner('POST', '/company/projects', {name:'Beta'});
+  const project = p => '/company/projects/' + p.id;
+  const lead = {role:'manager', model:'lead'};
+  const other = {role:'manager', model:'second'};
+  const dev = {role:'developer', model:'dev'};
+  const original = await owner('POST', project(alpha) + '/roster', {roles:[lead,dev,other]});
+  const agent = {role:'developer', position:original.roles.find(r => r.role === 'developer').position};
+  await owner('POST', project(beta) + '/jobs/seats', {clientKey:randomUUID(), agent});
+  await owner('POST', project(beta) + '/roster', {roles:[other,lead,dev]});
+  await owner('POST', project(alpha) + '/jobs/seats', {clientKey:randomUUID(), name:'Guest'});
+  const home = await owner('GET', '/state');
+  const away = await owner('GET', '/state?agentProjectId=' + beta.id);
+  assert.deepEqual(home.deskAgents, away.deskAgents);
+  assert.deepEqual(home.deskAgents.map(a => a.name), ['lead','second']);
+  assert.deepEqual(home.tableSeats.map(seat => seat.name), ['dev','Guest']);
+  assert.equal(home.agentJobs[0].name, 'second');
+  assert.equal(away.agentJobs[0].name, 'lead');
 });
 
 test('invalid model names are rejected without overwriting the roster', async () => {

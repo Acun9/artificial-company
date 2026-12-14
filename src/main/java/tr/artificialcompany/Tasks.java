@@ -69,7 +69,7 @@ class Tasks {
                 scoreReviews.list(scope), agents.desks(scope), agents.ownRequests(scope), agents.controls(scope), weeklyRoles,
                 access.candidacy(scope), access.weeklyRanking(scope), weeklySelection.appearance(scope, weeklyRoles),
                 recentFilePickups(scope), workFiles(scope), agentScope.project(), access.textProjects(scope), visibleJobs,
-                agentJobs.tableSeats(scope.company().id()));
+                agentJobs.deskAgents(scope), agentJobs.tableSeats(scope.company().id()));
     }
 
     private List<WorkFiles> workFiles(Scope scope) {
