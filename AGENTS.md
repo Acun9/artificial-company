@@ -11,7 +11,16 @@ Start with the relevant [README](README.md) flow and its tests. Keep the change 
 
 ## Verify the result
 
-Reproduce bugs with synthetic fixtures. Include allowed and denied cases for permission changes. Run focused tests first, then `npm.cmd run verify` on Windows. Run `npm.cmd run test:secrets` for hook changes. Report failures, skips, simulations and unverified steps. Use temporary local data and simulated integrations for tests.
+Match local checks to the risk of the change. Use temporary data and simulated integrations.
+
+- For visual changes only, inspect the affected screen and relevant states. For documentation only, review the changed text and any affected links.
+- For a small fix, reproduce the bug with a synthetic fixture and run only the relevant [focused checks](README.md#run-the-tests).
+- For database, permission or broad changes, start with focused checks and run the full Windows suite with `npm.cmd run verify` once the change is ready. Test both allowed and denied cases for permission changes.
+- For scanner or hook changes, also run `npm.cmd run test:secrets`.
+
+Before every GitHub push, verify the final changes with the full Windows suite. Reuse a passing run for the same unchanged code, tests and configuration. After a failure, rerun the affected checks first, then repeat the full suite when required.
+
+Keep long logs local. Check the exit status and summary for successful runs. Read only the relevant diagnostics for failures, skips or warnings. Report the scope, result, simulations and any gaps briefly.
 
 ## Protect confidential information
 
