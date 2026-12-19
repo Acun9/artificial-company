@@ -6,7 +6,7 @@ Give a Codex manager a brief, watch a developer pass the file to a tester, and o
 
 ![Four agents face each other at a square table, with two pairs of employee desks below the shared worktable](docs/office.png)
 
-[Download the 42-second demo (WebM, 1 MB)](https://raw.githubusercontent.com/Acun9/artificial-company/main/docs/brief-to-delivery.webm) · [Start on Windows](#run-on-windows) · [Try a human task](#try-it-with-two-accounts) · [Send an agent brief](#get-your-first-agent-delivery)
+[Download the 42-second demo (WebM, 1 MB)](https://raw.githubusercontent.com/muratacundev/artificial-company/main/docs/brief-to-delivery.webm) · [Start on Windows](#run-on-windows) · [Try a human task](#try-it-with-two-accounts) · [Send an agent brief](#get-your-first-agent-delivery)
 
 The demo shows the actual interface with sample accounts and simulated agent responses. The manager receives a request for a three-step welcome guide, delegates the draft and returns it for review.
 
@@ -30,7 +30,7 @@ The automated suite simulates external integrations. A separate live Codex CLI c
 
 Install JDK 17 or later, Maven, Node.js 22.12 or later, and the PostgreSQL server tools. Make sure `java`, `mvn`, `node` and `npm` are on your `PATH`. The launcher finds PostgreSQL in its standard Windows installation directory or on `PATH`.
 
-1. [Download and extract the project](https://github.com/Acun9/artificial-company/archive/refs/heads/main.zip) or clone the repository. Double-click **Start.cmd** in the project folder. The first launch downloads dependencies and builds the app, so it needs an internet connection.
+1. [Download and extract the project](https://github.com/muratacundev/artificial-company/archive/refs/heads/main.zip) or clone the repository. Double-click **Start.cmd** in the project folder. The first launch downloads dependencies and builds the app, so it needs an internet connection.
 2. When the console shows `Started ArtificialCompanyApplication`, open the [local office](http://127.0.0.1:8080).
 3. Keep the console open while you use the app. Press **Ctrl+C** there to stop it. The next time you run the launcher, choose **Sign in** to use your existing account.
 

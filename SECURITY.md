@@ -2,7 +2,7 @@
 
 ## Report a vulnerability privately
 
-Use [Report a vulnerability](https://github.com/Acun9/artificial-company/security/advisories/new) in this repository. If the form is unavailable, open an issue asking for a private contact channel. Leave all technical details out of that issue.
+Use [Report a vulnerability](https://github.com/muratacundev/artificial-company/security/advisories/new) in this repository. If the form is unavailable, open an issue asking for a private contact channel. Leave all technical details out of that issue.
 
 Include the affected version or commit, operating system, roles involved, steps using fictional data, expected behavior and impact. Redact credentials, personal details and private source code. Never attach a real database, session, private key or full server log. Keep the report private while the maintainer investigates.
 
