@@ -62,3 +62,5 @@ Follow [SECURITY.md](SECURITY.md) for suspected vulnerabilities.
 When working with the private notes, record each approved decision once in `PROJE_KARARLARI.md`, replacing outdated wording and noting the date, scope, previous rule and source. Update `DEVIR.md` when the task, acceptance criteria, verified result or next step changes.
 
 Review `git status --short` and `git diff --cached` in each affected repository. In my checkout, you may commit agreed work locally after the relevant checks pass. Push to `main` only when I explicitly request it for that task and repository. Never publish without authorization. For pull requests, follow [CONTRIBUTING.md](CONTRIBUTING.md) and review the full diff against the target branch.
+
+After each push, confirm it succeeded and verify that the remote branch points to the expected commit. Unless I explicitly ask, do not wait for GitHub Actions or poll for results. At the start of the next work session, check the latest relevant run once and flag any failure.
