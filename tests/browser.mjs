@@ -485,6 +485,26 @@ async function addEmployee(owner, name, email, password) {
   await owner.keyboard.press('Escape');
 }
 
+// Hold the UI request while a second submission wins the same task version.
+// Send it through Chrome, independent of the idle Playwright login connection.
+async function submitWithConflict(page, endpoint, button, expectConflict) {
+  const pending = Promise.withResolvers();
+  await page.route(endpoint, pending.resolve, { times: 1 });
+  await button.click();
+  const route = await pending.promise;
+  const original = route.request();
+  const status = await page.evaluate(async ({ url, body }) => {
+    const response = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    });
+    return response.status;
+  }, { url: original.url(), body: original.postData() });
+  assert.equal(status, 200, 'the competing submission succeeds');
+  expectConflict(original.url());
+  await route.continue();
+  assert.equal((await original.response())?.status(), 409, 'the stale submission conflicts');
+}
+
 async function expectStatus(page, status) {
   await page.getByRole('dialog').locator('.detail-meta').getByText(status, { exact: true }).waitFor();
 }
@@ -831,14 +851,8 @@ test('both desks follow a task through a submission conflict, revision and appro
   await employeeDialog.getByLabel('Teslim kanıtı', { exact: true }).fill(initialEvidence);
   await employeeDialog.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
   assert.equal(await employeeDialog.getByLabel('Submission evidence', { exact: true }).inputValue(), initialEvidence);
-  await employee.route('**/api/tasks/*/submit', async route => {
-    const request = route.request();
-    const competingSubmission = await employee.request.post(request.url(), { data: request.postDataJSON() });
-    assert.equal(competingSubmission.ok(), true);
-    expectConflict(request.url());
-    await route.continue();
-  }, { times: 1 });
-  await employeeDialog.getByRole('button', { name: 'Submit work', exact: true }).click();
+  await submitWithConflict(employee, '**/api/tasks/*/submit',
+    employeeDialog.getByRole('button', { name: 'Submit work', exact: true }), expectConflict);
   await expectStatus(employee, 'In review');
   const conflict = employeeDialog.locator('.task-detail > [role="alert"]');
   assert.deepEqual(await conflict.allTextContents(), ['The task has been updated. Refresh it and try again.']);
@@ -894,17 +908,23 @@ test('both desks follow a task through a submission conflict, revision and appro
   }
 });
 
-test('an owner changes the shared seating layout for a full office', { timeout: 90_000 }, async t => {
-  const { owner, employee, office, employeeOffice, ownerDialog, suffix, password } = await staffedOffice(t);
-  const ownerTable = office.getByRole('button', { name: 'Company owner desk', exact: true });
-  const layout = ownerDialog.getByRole('combobox', { name: 'Weekly manager seats', exact: true });
+test('adding employees updates the seat count and accessible label after each hire', { timeout: 90_000 }, async t => {
+  const { owner, office, suffix, password } = await staffedOffice(t);
+  await owner.bringToFront();
   for (const [index, name] of team.entries()) {
     await addEmployee(owner, name, 'employee' + index + '_' + suffix + '@example.org', password);
     const employeeCount = index + 2;
     await office.getByRole('img', { name: new RegExp(employeeCount + ' employees have seats') }).waitFor();
     await office.and(owner.locator(`[data-seat-count="${employeeCount + 1}"]`)).waitFor();
   }
+});
 
+test('an owner changes the shared seating layout for a full office', { timeout: 90_000 }, async t => {
+  const { owner, employee, office, employeeOffice, ownerDialog } =
+    await staffedOffice(t, { colleagues: team.length });
+  const ownerTable = office.getByRole('button', { name: 'Company owner desk', exact: true });
+  const layout = ownerDialog.getByRole('combobox', { name: 'Weekly manager seats', exact: true });
+  await owner.bringToFront();
   await ownerTable.click();
   assert.equal(await layout.inputValue(), '0');
   for (const managerDesks of [0, 1, 2, 1, 0]) {
@@ -1288,15 +1308,8 @@ test('agent permissions, saved drafts and submission conflicts survive refreshes
   assert.equal(await employeeDialog.locator('form[data-form="submit"] [role="alert"]').isVisible(), false,
     'a changed agent list alone does not warn that the task changed');
 
-  await employee.route(revisionPath + '/submit', async route => {
-    const competingSubmission = await employee.request.post(revisionPath + '/submit', {
-      data: route.request().postDataJSON(),
-    });
-    assert.equal(competingSubmission.ok(), true);
-    expectConflict(revisionPath + '/submit');
-    await route.continue();
-  }, { times: 1 });
-  await employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }).click();
+  await submitWithConflict(employee, revisionPath + '/submit',
+    employeeDialog.getByRole('button', { name: 'Teslim et', exact: true }), expectConflict);
   await conflict.waitFor();
   const closeTask = employeeDialog.getByRole('button', { name: 'Kapat', exact: true });
   await closeTask.focus();
